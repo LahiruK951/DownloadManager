@@ -104,6 +104,64 @@ App:
   complete, machine-made).
 - UI built from a small design system (`qml/F*.qml`), full-page settings.
 
+## Traffic modes and rules
+
+A **traffic mode** is a set of limits. A **traffic rule** switches to a mode automatically at set times.
+
+### Modes
+
+| Mode | Downloads at once | Connections per download | Speed limit |
+|---|---|---|---|
+| Snail (Low) | 1 | 4 | 512 KB/s |
+| Medium | 3 | 8 | unlimited |
+| High (default) | 6 | 16 | unlimited |
+
+- The values above are defaults. You can change each mode in Settings → Traffic. Connections are capped at
+  1–32, and at least one download always runs.
+- Pick the mode with the **Traffic mode** selector in the status bar. That choice is your *manual mode*.
+- Changing the mode applies the new speed and connection limits to every download module (HTTP and
+  BitTorrent) straight away. Then the queue runs again:
+  - If more downloads are running than the new mode allows, the newest go back to the queue and resume later.
+  - If the new mode allows more, waiting downloads start by priority, then by your queue order.
+- Snail mode also limits uploads (torrent seeding) to a quarter of its download limit, with a minimum of
+  16 KB/s. If you've set a lower upload limit yourself, yours is used instead.
+
+### Rules
+
+A rule says "use *mode* during *window*", for example "Snail on weekdays 09:00–18:00". The window has:
+
+- **Days**: any combination of Mon–Sun.
+- **From / To**: times to the minute.
+  - If From equals To, the rule covers the whole day.
+  - If From is later than To, the window runs past midnight. For example, Friday 23:00–07:00 also covers
+    Saturday until 07:00.
+
+### How the active mode is chosen
+
+The rules are checked every 15 seconds, and also whenever you change the mode or the rules:
+
+1. The **first** enabled rule whose window includes the current time wins. If rules overlap, the one higher
+   in the list wins.
+2. If no rule matches, your manual mode is used.
+
+**Overriding a rule:** if you pick a mode while a rule is active, your choice wins until that rule's window
+ends. After that, the rule takes control again the next time its window opens. While a rule is in control,
+the status bar shows a clock icon next to the selector. Saving the rule list clears any override.
+
+**Example:** your manual mode is High, and you have one rule: "Snail, weekdays 09:00–18:00".
+
+- On Monday at 09:00, FluxDM switches to one download at 512 KB/s. Other running downloads go back to the
+  queue.
+- At 12:00 you pick High. High stays on for the rest of Monday's window.
+- At 18:00 the window ends and you're back on your manual mode (High).
+- On Tuesday at 09:00 the rule switches to Snail again.
+
+Changing the mode from the remote control page works the same as using the selector, so it overrides a
+rule in the same way.
+
+Traffic rules are separate from a download's own **Schedule download** window. A download's schedule only
+decides *when that download may run*. Traffic rules decide *how many downloads run and how fast*.
+
 ## Signed updates
 
 Once you have a release host, sign update manifests so a tampered `latest.json` can't make FluxDM run
