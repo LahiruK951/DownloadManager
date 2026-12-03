@@ -79,8 +79,7 @@ bool AppController::isChecksum(const QString& text) const { return Checksum::par
 QString AppController::addDownloads(const QString& text, const QString& folder, const QString& fileName, bool start,
                                     const QVariantMap& schedule, int existingFile, const QString& checksum)
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList urls = BatchLinks::expandAll(text.split(ws, Qt::SkipEmptyParts));
+    const QStringList urls = BatchLinks::expandAll(BatchLinks::split(text));
     if (urls.isEmpty())
         return tr("Enter at least one link.");
     QString dir = folder.trimmed();
@@ -136,10 +135,9 @@ QString AppController::addDownloads(const QString& text, const QString& folder, 
 
 QVariantMap AppController::duplicateOf(const QString& text) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
     QVariantMap out;
     int count = 0;
-    for (const QString& u : BatchLinks::expandAll(text.split(ws, Qt::SkipEmptyParts))) {
+    for (const QString& u : BatchLinks::expandAll(BatchLinks::split(text))) {
         Download* d = m_mgr->findByUrl(u);
         if (!d)
             continue;
@@ -161,8 +159,7 @@ static bool canContinue(const Download* d)
 
 QVariantMap AppController::unfinishedMatch(const QString& text, const QString& name) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList links = text.split(ws, Qt::SkipEmptyParts);
+    const QStringList links = BatchLinks::split(text);
     if (links.size() != 1)
         return {};
     const QString url = links.first();
@@ -201,11 +198,10 @@ QString AppController::continueWith(qint64 id, const QString& url)
 
 QString AppController::addSilently(const QString& text, const QString& folder, const QString& fileName)
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
     QStringList fresh;
     Download* existing = nullptr;
     Download* continued = nullptr;
-    for (const QString& u : BatchLinks::expandAll(text.split(ws, Qt::SkipEmptyParts))) {
+    for (const QString& u : BatchLinks::expandAll(BatchLinks::split(text))) {
         Download* d = m_mgr->findByUrl(u);
         if (canContinue(d) && continueWith(d->id(), u).isEmpty()) { // paused or failed: pick it up again
             continued = d;
@@ -526,7 +522,7 @@ QString AppController::changeAddress(qint64 id, const QString& url, const QStrin
 
 QString AppController::clipboardLink() const
 {
-    for (const QString& w : QGuiApplication::clipboard()->text().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts))
+    for (const QString& w : BatchLinks::split(QGuiApplication::clipboard()->text()))
         if (isWebLink(w) || w.startsWith(QLatin1String("ftp://"), Qt::CaseInsensitive))
             return w;
     return {};
@@ -619,7 +615,7 @@ QString AppController::setMirrors(qint64 id, const QString& text)
     if (!d)
         return {};
     QStringList list;
-    for (const QString& l : text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts)) {
+    for (const QString& l : BatchLinks::split(text)) {
         const QUrl u(l);
         if (!u.isValid() || (u.scheme() != QLatin1String("http") && u.scheme() != QLatin1String("https") && u.scheme() != QLatin1String("ftp")))
             return tr("Not a web or FTP address: %1").arg(l);
@@ -738,14 +734,12 @@ void AppController::notifyHiddenToTray()
 
 int AppController::countLinks(const QString& text) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    return int(BatchLinks::expandAll(text.split(ws, Qt::SkipEmptyParts)).size());
+    return int(BatchLinks::expandAll(BatchLinks::split(text)).size());
 }
 
 bool AppController::isTorrentLink(const QString& text) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList l = text.split(ws, Qt::SkipEmptyParts);
+    const QStringList l = BatchLinks::split(text);
     return !l.isEmpty() && m_mgr->moduleFor(l.first()) == QLatin1String("downloadsbt");
 }
 

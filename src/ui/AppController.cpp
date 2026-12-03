@@ -339,9 +339,8 @@ void AppController::updateStats()
 
 QString AppController::clipboardUrls() const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
     QStringList out;
-    for (const QString& t : QGuiApplication::clipboard()->text().split(ws, Qt::SkipEmptyParts))
+    for (const QString& t : BatchLinks::split(QGuiApplication::clipboard()->text()))
         if (m_mgr->canHandle(t))
             out << t;
     return out.join(QLatin1Char('\n'));

@@ -85,4 +85,7 @@ private:
     double m_ratio = 1.0;
     int m_tick = 0;
     bool m_down = false;
+    bool m_offline = false;
+    int m_listenPort = 0;    // 0 = a random port
+    int m_listenRetries = 0; // after a port clash (see handleAlerts)
 };

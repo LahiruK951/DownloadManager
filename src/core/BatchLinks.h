@@ -46,4 +46,48 @@ inline QStringList expandAll(const QStringList& links, int maxCount = 1000)
     }
     return out;
 }
+
+// A word that begins a link: scheme://, magnet:?, file:, a drive path (C:\ or C:/) or a share (\\server).
+inline bool startsLink(const QString& word)
+{
+    static const QRegularExpression re(QStringLiteral(R"(^(?:[a-z][a-z0-9+.\-]*://|magnet:\?|file:|[a-z]:[\\/]|\\\\))"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    return re.match(word).hasMatch();
+}
+
+// Splits pasted, typed or dropped text into links. Line breaks and tabs always separate links;
+// a space does too, except inside a link whose words end in a file name:
+//   C:\My Torrents\pack.torrent        https://x.com/my file.zip    (one link each)
+// The spaces of such a web link are encoded (%20); a local path keeps them. Plain words after
+// a link ("https://x.com/a.zip for the docs") stay separate, as before.
+inline QStringList split(const QString& text)
+{
+    static const QRegularExpression breaks(QStringLiteral("[\\r\\n\\t\\f\\v]+"));
+    static const QRegularExpression word(QStringLiteral("[^ ]+"));
+    static const QRegularExpression fileEnd(QStringLiteral(R"(\.[A-Za-z0-9]{1,10}$)"));
+    QStringList out;
+    for (const QString& line : text.split(breaks, Qt::SkipEmptyParts)) {
+        struct Run { qsizetype from, to; int words; };
+        QList<Run> runs; // each starts at a word that begins a link (or at the line's first word)
+        for (auto it = word.globalMatch(line); it.hasNext();) {
+            const auto m = it.next();
+            if (runs.isEmpty() || startsLink(m.captured()))
+                runs.append({m.capturedStart(), m.capturedEnd(), 1});
+            else {
+                runs.last().to = m.capturedEnd();
+                ++runs.last().words;
+            }
+        }
+        for (const Run& r : runs) {
+            const QString s = line.mid(r.from, r.to - r.from);
+            if (r.words > 1 && startsLink(s) && fileEnd.match(s).hasMatch()) {
+                const bool web = s.contains(QLatin1String("://")) || s.startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
+                out << (web ? QString(s).replace(QLatin1Char(' '), QLatin1String("%20")) : s);
+            } else {
+                out << s.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            }
+        }
+    }
+    return out;
+}
 } // namespace BatchLinks

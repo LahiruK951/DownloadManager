@@ -54,6 +54,8 @@
 #include <QStandardPaths>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QTcpServer>
+#include <QUdpSocket>
 #include "ui/DownloadsModel.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -67,6 +69,7 @@
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/torrent_info.hpp>
 #endif
@@ -84,6 +87,38 @@ QByteArray readAll(const QString& path)
 {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+// Torrent tests against a local seeder: if the first connection to it fails (a handshake timing
+// out on a busy machine), libtorrent retries that peer only after (failcount + 1) ×
+// min_reconnect_time = 120 s, and adding the peer again doesn't hurry it. Wait past that.
+constexpr int kLocalSeederTimeoutMs = 180000;
+
+// A local seeder opens its listen socket on libtorrent's network thread. On Windows the random
+// TCP port's UDP twin (uTP) may be held by another program: that fails with "access denied" and
+// libtorrent doesn't retry, so reopen (a new random port) like BtEngine does. When it never
+// listens, say why (a listen_failed alert names the address and the socket error).
+bool seederListening(libtorrent::session& s, int timeoutMs = 15000)
+{
+    QElapsedTimer t;
+    t.start();
+    QStringList log;
+    int reopened = 0;
+    while (s.listen_port() == 0 && t.elapsed() < timeoutMs) {
+        QTest::qWait(20);
+        std::vector<libtorrent::alert*> alerts;
+        s.pop_alerts(&alerts);
+        for (const libtorrent::alert* a : alerts) {
+            log << QString::fromStdString(a->message());
+            if (libtorrent::alert_cast<libtorrent::listen_failed_alert>(a) && reopened++ < 5)
+                s.reopen_network_sockets({});
+        }
+    }
+    if (s.listen_port() != 0)
+        return true;
+    for (const QString& l : log)
+        qWarning("seeder: %s", qPrintable(l));
+    return false;
 }
 
 struct Outcome {
@@ -452,6 +487,34 @@ private slots:
         QCOMPARE(BatchLinks::expand("http://x/[c-a].txt"), (QStringList{"http://x/c.txt", "http://x/b.txt", "http://x/a.txt"}));
         QCOMPARE(BatchLinks::expand("http://x/plain.zip"), QStringList{"http://x/plain.zip"});
         QCOMPARE(BatchLinks::expand("http://x/[1-5000]", 100).size(), 100);
+    }
+
+    void splitLinks()
+    {
+        using BatchLinks::split;
+        // the usual separators
+        QCOMPARE(split("http://x/a.zip http://x/b.zip\nhttp://x/c.zip\thttp://x/d.zip\r\n"),
+                 (QStringList{"http://x/a.zip", "http://x/b.zip", "http://x/c.zip", "http://x/d.zip"}));
+        QCOMPARE(split("  \n "), QStringList{});
+        // a path from Browse… / Open torrent: one file, spaces kept
+        QCOMPARE(split("C:\\Users\\me\\My Torrents\\pack [2026].torrent"),
+                 QStringList{"C:\\Users\\me\\My Torrents\\pack [2026].torrent"});
+        QCOMPARE(split("C:\\My Torrents\\a.torrent\nD:\\Two  Spaces\\b.torrent"),
+                 (QStringList{"C:\\My Torrents\\a.torrent", "D:\\Two  Spaces\\b.torrent"}));
+        QCOMPARE(split("\\\\nas\\share\\new movies\\x.torrent"), QStringList{"\\\\nas\\share\\new movies\\x.torrent"});
+        // a typed web link with a space: encoded
+        QCOMPARE(split("https://x.com/files/my file.zip"), QStringList{"https://x.com/files/my%20file.zip"});
+        QCOMPARE(split("file:///C:/My Torrents/a.torrent"), QStringList{"file:///C:/My%20Torrents/a.torrent"});
+        QCOMPARE(split("https://x.com/my file.zip https://y.com/other one.iso"),
+                 (QStringList{"https://x.com/my%20file.zip", "https://y.com/other%20one.iso"}));
+        // words around a link stay separate words (clipboard text, notes)
+        QCOMPARE(split("get https://x.com/a.zip for the docs"),
+                 (QStringList{"get", "https://x.com/a.zip", "for", "the", "docs"}));
+        QCOMPARE(split("https://x.com/a.zip (mirror)"), (QStringList{"https://x.com/a.zip", "(mirror)"}));
+        QCOMPARE(split("see https://x.com/a.zip."), (QStringList{"see", "https://x.com/a.zip."}));
+        // batch ranges survive
+        QCOMPARE(BatchLinks::expandAll(split("http://x/my pic[1-2].jpg")),
+                 (QStringList{"http://x/my%20pic1.jpg", "http://x/my%20pic2.jpg"}));
     }
 
     void segmentedDownload()
@@ -3255,7 +3318,7 @@ private slots:
         atp.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
         const std::string magnet = lt::make_magnet_uri(atp);
         seeder.add_torrent(std::move(atp));
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 5000);
+        QVERIFY(seederListening(seeder));
 
         const QString url = QString::fromStdString(magnet) + QStringLiteral("&x.pe=127.0.0.1:%1").arg(seeder.listen_port());
 
@@ -3266,7 +3329,7 @@ private slots:
         TaskParams p = params(9, url, dlDir.path());
         eng.start(p);
 
-        const Outcome o = waitForEnd(fin, fail, 60000);
+        const Outcome o = waitForEnd(fin, fail, kLocalSeederTimeoutMs);
         QVERIFY2(o.finished, qPrintable(o.error));
         QCOMPARE(meta.count(), 1);
         QCOMPARE(meta.first().at(1).toString(), QStringLiteral("payload.bin"));
@@ -3308,6 +3371,10 @@ private slots:
         QCOMPARE(mgr.moduleFor(dropped), QStringLiteral("downloadsbt"));
         QCOMPARE(mgr.moduleFor(QUrl::fromLocalFile(path).toString()), QStringLiteral("downloadsbt")); // decoded form
         QCOMPARE(mgr.moduleFor(path), QStringLiteral("downloadsbt"));
+        // Browse… in the Add dialog hands over the plain path: it stays one link
+        const QString native = QDir::toNativeSeparators(path);
+        QCOMPARE(BatchLinks::split(native), QStringList{native});
+        QVERIFY(mgr.canHandle(native));
         QVERIFY(!mgr.canHandle(QUrl::fromLocalFile(src.filePath("d/x.bin")).toString())); // other files aren't links
         Download* d = mgr.add(dropped, state.path(), {}, false);
         QVERIFY(d);
@@ -3349,12 +3416,13 @@ private slots:
         atp.flags |= lt::torrent_flags::seed_mode;
         atp.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
         seeder.add_torrent(std::move(atp));
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 5000);
+        QVERIFY(seederListening(seeder));
 
         BtEngine eng(stateDir.path(), 0, true);
         eng.setSeedRatio(0);
         QSignalSpy awaiting(&eng, &DownloadEngine::filesAwaiting), stats(&eng, &DownloadEngine::stats);
         QSignalSpy fin(&eng, &DownloadEngine::finished), fail(&eng, &DownloadEngine::failed);
+        QSignalSpy logs(&eng, &DownloadEngine::log);
         TaskParams p = params(21, torrentPath, dlDir.path());
         p.pickFiles = true;
         p.speedLimit = 256 * 1024; // a few seconds, so the peer list can be observed
@@ -3384,16 +3452,40 @@ private slots:
         eng.chooseFiles(21, {bIndex});
         t.restart();
         bool sawPeer = false;
-        while (fin.isEmpty() && fail.isEmpty() && t.elapsed() < 60000) {
+        while (fin.isEmpty() && fail.isEmpty() && t.elapsed() < kLocalSeederTimeoutMs) {
             QTest::qWait(100);
             eng.addPeer(21, QStringLiteral("127.0.0.1"), seeder.listen_port());
             sawPeer = sawPeer || !eng.details(21).value("peers").toList().isEmpty();
+        }
+        if (fin.isEmpty()) { // say why, for the next time it happens
+            QStringList lines;
+            for (const QList<QVariant>& l : logs)
+                lines << l.at(1).toString();
+            qWarning().noquote() << "engine log:\n " << lines.join(QStringLiteral("\n  ")) << "\nsaw a peer:" << sawPeer;
         }
         QVERIFY2(!fin.isEmpty(), qPrintable(fail.isEmpty() ? QStringLiteral("timeout") : fail.last().at(1).toString()));
         QVERIFY(sawPeer);
         const QDir pack(QDir(dlDir.path()).filePath("pack"));
         QVERIFY(readAll(pack.filePath("b.bin")) == b);
         QVERIFY(!QFile::exists(pack.filePath("a.bin")) || QFileInfo(pack.filePath("a.bin")).size() == 0 || readAll(pack.filePath("a.bin")) != a);
+    }
+
+    void torrentPortClash()
+    {
+        // Another program holds the UDP port (as browsers do for QUIC): libtorrent can't put uTP
+        // there, and on Windows that's "access denied", which it doesn't retry by itself.
+        QUdpSocket udp;
+        QVERIFY(udp.bind(QHostAddress::AnyIPv4, 0, QAbstractSocket::DontShareAddress));
+        const int port = udp.localPort();
+        {
+            QTcpServer tcp; // the TCP side is free, so only UDP clashes
+            if (!tcp.listen(QHostAddress::LocalHost, quint16(port)))
+                QSKIP("TCP port taken too; try again");
+        }
+        QTemporaryDir state;
+        BtEngine eng(state.path(), port, true);
+        QTRY_VERIFY_WITH_TIMEOUT(eng.listenPort() != 0, 15000); // on another port
+        QVERIFY(eng.listenPort() != port);
     }
 
     void torrentStopAndResume()
@@ -3429,7 +3521,7 @@ private slots:
         atp.flags |= lt::torrent_flags::seed_mode;
         atp.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
         seeder.add_torrent(std::move(atp));
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 5000);
+        QVERIFY(seederListening(seeder));
 
         const QString saveDir = dlDir.filePath("out");
         BtEngine eng(stateDir.path(), 0, true);
@@ -3456,6 +3548,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!stopped.isEmpty(), 10000);
         const QByteArray resume = stopped.last().at(1).toByteArray();
         QVERIFY(!resume.isEmpty());
+        // The saved state names the pieces kept. ("got" also counts blocks of half-done pieces,
+        // which libtorrent fetches again after a restart, so it can't be the yardstick.)
+        const lt::add_torrent_params saved = lt::read_resume_data(lt::span<char const>(resume.constData(), resume.size()));
+        const qint64 kept = qint64(saved.have_pieces.count()) * 64 * 1024;
+        QVERIFY2(kept > 0, "the saved state keeps no finished piece");
         // What the seeder sent before the stop, including requests still in flight that the
         // stopped download threw away; only the upload *after* resuming says how it resumed.
         QTest::qWait(300);
@@ -3468,18 +3565,18 @@ private slots:
         stats.clear();
         eng.start(p2);
         t.restart();
-        while (fin.isEmpty() && fail.isEmpty() && t.elapsed() < 60000) {
+        while (fin.isEmpty() && fail.isEmpty() && t.elapsed() < kLocalSeederTimeoutMs) {
             QTest::qWait(100);
             eng.addPeer(11, QStringLiteral("127.0.0.1"), seeder.listen_port());
         }
         QVERIFY2(!fin.isEmpty(), qPrintable(fail.isEmpty() ? QStringLiteral("timeout") : fail.last().at(1).toString()));
         QVERIFY(readAll(fin.last().at(1).toString()) == payload);
-        // A real resume only fetches what was missing; restarting from zero would make the
-        // seeder upload the whole file again after the resume.
+        // A real resume only fetches what the saved state lacks (give or take a piece in flight);
+        // restarting from zero would make the seeder upload the whole file again.
         const std::int64_t uploadedAfter = seeder.get_torrents().front().status().total_payload_upload - uploadedBefore;
-        QVERIFY2(uploadedAfter < qint64(payload.size()) - got / 2,
-                 qPrintable(QStringLiteral("seeder uploaded %1 bytes after resuming a %2-byte file (got %3 before stop)")
-                                .arg(uploadedAfter).arg(payload.size()).arg(got)));
+        QVERIFY2(uploadedAfter <= qint64(payload.size()) - kept + 2 * 64 * 1024,
+                 qPrintable(QStringLiteral("seeder uploaded %1 bytes after resuming a %2-byte file (%3 kept; got %4 before stop)")
+                                .arg(uploadedAfter).arg(payload.size()).arg(kept).arg(got)));
     }
 #endif
 

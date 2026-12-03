@@ -32,6 +32,12 @@ std::string ss(const QString& s) { return s.toStdString(); }
 QByteArray toBytes(const std::vector<char>& v) { return QByteArray(v.data(), qsizetype(v.size())); }
 
 constexpr lt::resume_data_flags_t kResumeFlags = lt::torrent_handle::save_info_dict;
+
+std::string listenInterfaces(bool offline, int port)
+{
+    const QString p = QString::number(port);
+    return (offline ? QStringLiteral("127.0.0.1:%1").arg(p) : QStringLiteral("0.0.0.0:%1,[::]:%1").arg(p)).toStdString();
+}
 } // namespace
 
 bool BtEngine::createTorrent(const QString& path, const QString& torrentPath, const QString& webSeed, QString* error)
@@ -79,9 +85,9 @@ BtEngine::BtEngine(const QString& stateDir, int listenPort, bool offline, QObjec
         }
     }
     lt::settings_pack& sp = params.settings;
-    const QString port = QString::number(listenPort);
-    sp.set_str(lt::settings_pack::listen_interfaces,
-               ss(offline ? QStringLiteral("127.0.0.1:%1").arg(port) : QStringLiteral("0.0.0.0:%1,[::]:%1").arg(port)));
+    m_offline = offline;
+    m_listenPort = listenPort;
+    sp.set_str(lt::settings_pack::listen_interfaces, listenInterfaces(offline, listenPort));
     sp.set_int(lt::settings_pack::alert_mask,
                lt::alert_category::status | lt::alert_category::error | lt::alert_category::storage);
     sp.set_bool(lt::settings_pack::enable_dht, !offline);
@@ -514,6 +520,26 @@ void BtEngine::handleAlerts()
             emit log(t->id, tr("Download complete; seeding"));
             t->h.save_resume_data(kResumeFlags);
             emit finished(t->id, finalPath(*t));
+        } else if (auto* lf = lt::alert_cast<lt::listen_failed_alert>(a)) {
+            // The torrent port couldn't be opened. libtorrent puts TCP and uTP (UDP) on the same
+            // port; when another program holds that UDP port Windows says "access denied", and
+            // libtorrent gives up on the port, so no torrent can connect all session. Try again:
+            // a random port gets a new number, a fixed one falls back to a random one.
+            namespace errc = boost::system::errc;
+            const bool clash = lf->error == errc::permission_denied || lf->error == errc::address_in_use;
+            qWarning().noquote() << "BitTorrent:" << QString::fromStdString(lf->message());
+            if (!clash || m_listenRetries >= 5)
+                continue;
+            ++m_listenRetries;
+            if (m_listenPort != 0) {
+                qWarning().noquote() << "BitTorrent: port" << m_listenPort << "is taken; using a random port";
+                m_listenPort = 0;
+                lt::settings_pack sp;
+                sp.set_str(lt::settings_pack::listen_interfaces, listenInterfaces(m_offline, 0));
+                m_ses->apply_settings(std::move(sp));
+            } else {
+                m_ses->reopen_network_sockets({});
+            }
         } else if (auto* ea = lt::alert_cast<lt::torrent_error_alert>(a)) {
             if (Task* t = byHandle(ea->handle))
                 failTask(*t, qs(ea->error.message()));
@@ -633,8 +659,11 @@ void BtEngine::addPeer(qint64 id, const QString& host, int port)
         return;
     lt::error_code ec;
     const lt::address addr = lt::make_address(ss(host), ec);
+    // TCP: every client speaks it. The default flags claim uTP support for a peer we know nothing
+    // about, and adding it again re-claims it, so a uTP attempt that fails (UDP blocked or lost)
+    // never falls back to TCP and the peer is retried ever more slowly.
     if (!ec)
-        it->second.h.connect_peer(lt::tcp::endpoint(addr, std::uint16_t(port)));
+        it->second.h.connect_peer(lt::tcp::endpoint(addr, std::uint16_t(port)), {}, lt::pex_encryption);
 }
 
 void BtEngine::setFileWanted(qint64 id, int index, bool wanted)

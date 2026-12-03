@@ -124,8 +124,7 @@ QString AppController::suggestedName(const QString& url) const
 // The server may still name it differently (Content-Disposition).
 QString AppController::expectedName(const QString& text) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList links = text.split(ws, Qt::SkipEmptyParts);
+    const QStringList links = BatchLinks::split(text);
     if (links.size() != 1)
         return {};
     const QString browser = suggestedName(links.first());
@@ -298,8 +297,7 @@ void AppController::setCategoryFolder(const QString& category, const QString& fo
 
 QString AppController::categoryOf(const QString& links) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList l = BatchLinks::expandAll(links.split(ws, Qt::SkipEmptyParts), 1);
+    const QStringList l = BatchLinks::expandAll(BatchLinks::split(links), 1);
     if (l.isEmpty())
         return {};
     const QString url = l.first();
@@ -380,8 +378,7 @@ QString AppController::importDownloads(const QUrl& file)
                           o.value(QStringLiteral("fileName")).toString(), o.value(QStringLiteral("referrer")).toString()});
         }
     } else { // plain list of links, one per line
-        static const QRegularExpression ws(QStringLiteral("\\s+"));
-        for (const QString& l : BatchLinks::expandAll(QString::fromUtf8(data).split(ws, Qt::SkipEmptyParts)))
+        for (const QString& l : BatchLinks::expandAll(BatchLinks::split(QString::fromUtf8(data))))
             items.append({l, {}, {}, {}});
     }
 
@@ -407,8 +404,7 @@ QString AppController::importDownloads(const QUrl& file)
 }
 QString AppController::linkModule(const QString& text) const
 {
-    static const QRegularExpression ws(QStringLiteral("\\s+"));
-    const QStringList l = text.split(ws, Qt::SkipEmptyParts);
+    const QStringList l = BatchLinks::split(text);
     return l.isEmpty() ? QString() : m_mgr->moduleFor(l.first());
 }
 QString AppController::moveSelected(const QUrl& folder)

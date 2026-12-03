@@ -233,6 +233,8 @@ qt_add_executable(test_core tests/test_core.cpp tests/RangeServer.h tests/HlsSer
 target_link_libraries(test_core PRIVATE fluxcore Qt6::Test Qt6::Network)
 add_dependencies(test_core fluxdm-nativehost)
 add_test(NAME test_core COMMAND test_core)
+# The suite takes about 90 s; a torrent test may wait up to 180 s more for libtorrent to
+# retry its local seeder (kLocalSeederTimeoutMs in test_core.cpp).
 set_tests_properties(test_core PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${QT6_INSTALL_PREFIX}/bin"
-    TIMEOUT 180)
+    TIMEOUT 600)
