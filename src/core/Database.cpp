@@ -128,6 +128,8 @@ bool Database::open(const QString& dir, QString* error)
             exec(QStringLiteral("ALTER TABLE downloads ADD COLUMN expectedHash TEXT"));
             exec(QStringLiteral("ALTER TABLE downloads ADD COLUMN hashStatus INTEGER DEFAULT 0"));
         }
+        if (!cols.contains(QStringLiteral("ignoreTrafficRules")))
+            exec(QStringLiteral("ALTER TABLE downloads ADD COLUMN ignoreTrafficRules INTEGER DEFAULT 0"));
     }
 
     QSqlQuery q(m_db);
@@ -173,7 +175,7 @@ QList<DownloadRecord> Database::loadDownloads()
     if (!q.exec(QStringLiteral(
             "SELECT id, moduleUid, url, referrer, cookies, userAgent, destinationPath, preferredFileTitle, title,"
             " filePath, creationTime, finishedTime, resumeData, lastResult, state, totalBytes, receivedBytes,"
-            " resumeSupport, priority, speedLimit, contentCategory, existingFileReaction, pickFiles, sequential, downloadOrder, postData, mirrors, expectedHash, hashStatus FROM downloads ORDER BY id DESC"))) {
+            " resumeSupport, priority, speedLimit, contentCategory, existingFileReaction, pickFiles, sequential, downloadOrder, postData, mirrors, expectedHash, hashStatus, ignoreTrafficRules FROM downloads ORDER BY id DESC"))) {
         qWarning() << q.lastError().text();
         return out;
     }
@@ -210,6 +212,7 @@ QList<DownloadRecord> Database::loadDownloads()
         r.mirrors = QString::fromUtf8(q.value(26).toByteArray()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
         r.expectedHash = q.value(27).toString();
         r.hashStatus = q.value(28).toInt();
+        r.ignoreTrafficRules = q.value(29).toBool();
         out.append(r);
     }
 
@@ -249,8 +252,8 @@ bool Database::save(const DownloadRecord& r)
     q.prepare(QStringLiteral(
         "INSERT OR REPLACE INTO downloads (id, moduleUid, url, referrer, cookies, userAgent, destinationPath,"
         " preferredFileTitle, title, filePath, creationTime, finishedTime, resumeData, lastResult, state,"
-        " totalBytes, receivedBytes, resumeSupport, priority, speedLimit, contentCategory, existingFileReaction, pickFiles, sequential, downloadOrder, postData, mirrors, expectedHash, hashStatus)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+        " totalBytes, receivedBytes, resumeSupport, priority, speedLimit, contentCategory, existingFileReaction, pickFiles, sequential, downloadOrder, postData, mirrors, expectedHash, hashStatus, ignoreTrafficRules)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
     q.addBindValue(r.id);
     q.addBindValue(r.moduleUid);
     q.addBindValue(r.url);
@@ -280,6 +283,7 @@ bool Database::save(const DownloadRecord& r)
     q.addBindValue(r.mirrors.join(QLatin1Char('\n')).toUtf8());
     q.addBindValue(r.expectedHash);
     q.addBindValue(r.hashStatus);
+    q.addBindValue(r.ignoreTrafficRules ? 1 : 0);
     bool ok = run(q, "save download");
 
     QSqlQuery s(m_db);

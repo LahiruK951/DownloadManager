@@ -118,9 +118,16 @@ public:
     void setLimits(int mode, const TrafficMode::Limits& l);
     QList<TrafficRule> trafficRules() const { return m_rules; }
     void setTrafficRules(const QList<TrafficRule>& rules);
+    // "Ignore traffic rules" per download (kept until turned off). While a rule sets a mode other
+    // than the selected one, marked downloads form their own group with the selected mode's limits
+    // (download count, connections, shared speed) next to the rule's group; otherwise it has no effect.
+    void setIgnoreTrafficRules(const QList<Download*>& ds, bool on);
+    bool exemptPoolActive() const { return m_activeRule >= 0 && m_effectiveMode != m_manualMode; }
+    bool exemptNow(const Download* d) const { return d->rec.ignoreTrafficRules && exemptPoolActive(); }
 
     // --- BitTorrent
-    qint64 uploadLimitKBps() const;
+    qint64 uploadLimitKBps() const { return uploadLimitKBps(m_effectiveMode); }
+    qint64 uploadLimitKBps(int mode) const; // Snail also caps uploads
     void setUploadLimitKBps(qint64 kbps);
     double seedRatio() const;
     // What to do when a file with the same name exists (global default for new downloads).
@@ -210,6 +217,7 @@ private:
     void stopDownload(Download* d);
     void persist(Download* d);
     void applyLimits();
+    void refreshExemptions(); // tells the engines which running downloads are in the exempt pool
     void checkAllDone();
     void runAutoRetries();
     void checkMissingFiles();
@@ -246,6 +254,8 @@ private:
     int m_effectiveMode = TrafficMode::High;
     QList<TrafficRule> m_rules;
     int m_activeRule = -1;
+    int m_appliedManual = -1;    // the selection the engines' exempt limits were last set from
+    bool m_appliedPool = false;  // whether the exempt pool was active then
     QTimer m_clock;
     bool m_hadActive = false;
     int m_tick = 0;

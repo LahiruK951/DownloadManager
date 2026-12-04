@@ -18,6 +18,8 @@ public:
     void setMaxConnections(int perDownload) override;
     void setMaxConnectionsPerServer(int n) override;
     void setTaskSpeedLimit(qint64 id, qint64 bytesPerSec) override;
+    void setExemptLimits(qint64 speed, int maxConnections, qint64 upload) override;
+    void setTaskExempt(qint64 id, bool exempt) override;
     QHash<qint64, QByteArray> shutdown() override;
 
 private:

@@ -40,6 +40,7 @@ struct DownloadRecord {
     QString contentCategory;    // from the file list of a multi-file download; "" = use the title
     QString expectedHash;       // checksum to verify once finished (Checksum::parse text), "" = none
     int hashStatus = 0;         // Download::HashStatus of the last verification
+    bool ignoreTrafficRules = false; // runs with the selected traffic mode while a rule sets another
     bool scheduled = false;     // downloadsScheduleRecords row present
     ScheduleWindow schedule;
 };

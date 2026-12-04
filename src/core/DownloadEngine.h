@@ -24,6 +24,13 @@ public:
     virtual void setSeedRatio(double /*ratio*/) {}
     virtual void setFileWanted(qint64 /*id*/, int /*index*/, bool /*wanted*/) {}
     virtual void setTaskSpeedLimit(qint64 /*id*/, qint64 /*bytesPerSec*/) {}
+    // Downloads marked "Ignore traffic rules" form a second pool while a rule sets a mode other
+    // than the selected one. setSpeedLimit/setMaxConnections/setUploadLimit are the normal pool's
+    // limits; these are the exempt pool's (the selected mode's). Speed and upload are shared by the
+    // pool's downloads, connections are per download. 0 = unlimited.
+    virtual void setExemptLimits(qint64 /*speed*/, int /*maxConnections*/, qint64 /*upload*/) {}
+    // Moves a running task between the pools (TaskParams::exempt sets it at start).
+    virtual void setTaskExempt(qint64 /*id*/, bool /*exempt*/) {}
     // BitTorrent: start a task that waited for file selection, with these file indexes wanted.
     virtual void chooseFiles(qint64 /*id*/, const QList<int>& /*wanted*/) {}
     virtual void setSequential(qint64 /*id*/, bool /*on*/) {}
