@@ -81,9 +81,22 @@ void AppController::setSearch(const QString& s)
     emit searchChanged();
 }
 
-int AppController::trafficMode() const { return m_mgr->trafficMode(); }
+int AppController::trafficMode() const { return m_mgr->manualTrafficMode(); }
 void AppController::setTrafficMode(int m) { m_mgr->setTrafficMode(m); }
+int AppController::activeTrafficMode() const { return m_mgr->trafficMode(); }
 bool AppController::trafficScheduled() const { return m_mgr->trafficModeScheduled(); }
+
+QString AppController::trafficRuleText() const
+{
+    const TrafficRule* r = m_mgr->activeTrafficRule();
+    if (!r)
+        return {};
+    const QString names[] = {tr("Snail"), tr("Medium"), tr("High")};
+    const QString mode = names[qBound(0, r->mode, 2)];
+    if (r->window.fromMin == r->window.toMin)
+        return tr("%1 all day").arg(mode);
+    return tr("%1 until %2").arg(mode, ScheduleWindow::hhmm(r->window.toMin));
+}
 
 void AppController::setWhenDone(int a)
 {

@@ -57,15 +57,26 @@ Rectangle {
             color: Theme.warning
             Layout.rightMargin: 10
         }
-        Text {
+        // A rule in effect: what runs now ("Snail until 00:00"). The selector keeps showing the
+        // user's own choice, which applies whenever no rule covers the current time.
+        RowLayout {
             visible: App.trafficScheduled
-            text: Theme.icons.clock
-            font.family: Theme.iconFont
-            font.pixelSize: 13
-            color: Theme.accent
+            spacing: 4
+            Layout.rightMargin: 8
+            Text {
+                text: Theme.icons.clock
+                font.family: Theme.iconFont
+                font.pixelSize: 13
+                color: Theme.accent
+            }
+            Text {
+                text: App.trafficRuleText
+                font.pixelSize: 12
+                color: Theme.accent
+            }
             HoverHandler { id: clockHover }
             ToolTip.visible: clockHover.hovered
-            ToolTip.text: qsTr("Traffic mode is set by your schedule. Pick a mode to override it until the scheduled period ends.")
+            ToolTip.text: qsTr("A traffic rule sets the mode right now. The mode you pick here applies whenever no rule covers the current time. To speed up one download, use Ignore traffic rules in its menu.")
         }
         Text { text: qsTr("Traffic mode"); color: Theme.textDim; font.pixelSize: 12; Layout.rightMargin: 4 }
 

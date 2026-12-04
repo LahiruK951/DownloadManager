@@ -106,11 +106,14 @@ public:
     void pauseAll();
     void resumeAll();
 
-    // --- traffic modes (FDM "TUM"): manual choice + weekly rules ("snail mode schedule")
-    int trafficMode() const { return m_effectiveMode; }
-    int manualTrafficMode() const { return m_manualMode; }
-    bool trafficModeScheduled() const { return m_activeRule >= 0 && m_activeRule != m_overriddenRule; }
-    void setTrafficMode(int mode); // user action
+    // --- traffic modes (FDM "TUM"): weekly rules ("snail mode schedule") + the user's selection.
+    // A rule that covers the current time always decides the mode; the selected mode applies
+    // whenever no rule does.
+    int trafficMode() const { return m_effectiveMode; } // the mode in effect now
+    int manualTrafficMode() const { return m_manualMode; } // the user's selection
+    bool trafficModeScheduled() const { return m_activeRule >= 0; }
+    const TrafficRule* activeTrafficRule() const { return m_activeRule >= 0 ? &m_rules[m_activeRule] : nullptr; }
+    void setTrafficMode(int mode); // user action: the selection (a rule in effect still wins)
     TrafficMode::Limits limits(int mode) const;
     void setLimits(int mode, const TrafficMode::Limits& l);
     QList<TrafficRule> trafficRules() const { return m_rules; }
@@ -243,7 +246,6 @@ private:
     int m_effectiveMode = TrafficMode::High;
     QList<TrafficRule> m_rules;
     int m_activeRule = -1;
-    int m_overriddenRule = -1;
     QTimer m_clock;
     bool m_hadActive = false;
     int m_tick = 0;

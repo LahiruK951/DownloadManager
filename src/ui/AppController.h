@@ -41,8 +41,12 @@ class AppController : public QObject {
     Q_PROPERTY(int activeCount READ activeCount NOTIFY statsChanged)
     // Total download speed, one sample a second, oldest first (the last 2 minutes).
     Q_PROPERTY(QVariantList speedHistory READ speedHistory NOTIFY speedHistoryChanged)
+    // trafficMode: the user's selection (applies when no rule covers the current time).
+    // activeTrafficMode: the mode in effect now (a rule's, or the selection).
     Q_PROPERTY(int trafficMode READ trafficMode WRITE setTrafficMode NOTIFY trafficModeChanged)
+    Q_PROPERTY(int activeTrafficMode READ activeTrafficMode NOTIFY trafficModeChanged)
     Q_PROPERTY(bool trafficScheduled READ trafficScheduled NOTIFY trafficModeChanged)
+    Q_PROPERTY(QString trafficRuleText READ trafficRuleText NOTIFY trafficModeChanged) // "Snail until 00:00", "" = no rule
     Q_PROPERTY(QStringList tumDescriptions READ tumDescriptions NOTIFY trafficModeChanged) // status-bar tips; refresh when limits change
     Q_PROPERTY(int whenDone READ whenDone WRITE setWhenDone NOTIFY whenDoneChanged)
     Q_PROPERTY(bool torrentSupport READ torrentSupport CONSTANT)
@@ -118,7 +122,9 @@ public:
     int activeCount() const { return m_activeCount; }
     int trafficMode() const;
     void setTrafficMode(int m);
+    int activeTrafficMode() const;
     bool trafficScheduled() const;
+    QString trafficRuleText() const;
     int whenDone() const { return m_whenDone; }
     void setWhenDone(int a);
     bool torrentSupport() const;

@@ -2723,6 +2723,38 @@ private slots:
         QVERIFY(a->queued() && b->queued());
     }
 
+    void trafficRulesTakePriority()
+    {
+        // A rule covering the current time always decides; the user's selection applies only
+        // when no rule does (no "override until the window ends" any more).
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.load();
+        mgr.setTrafficMode(TrafficMode::High);
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::High));
+        QVERIFY(!mgr.trafficModeScheduled());
+        QVERIFY(!mgr.activeTrafficRule());
+
+        const TrafficRule always{true, ScheduleWindow{0x7F, 0, 0}, TrafficMode::Low}; // every day, all day
+        mgr.setTrafficRules({always});
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Low));
+        QVERIFY(mgr.trafficModeScheduled());
+        QVERIFY(mgr.activeTrafficRule());
+        QCOMPARE(mgr.activeTrafficRule()->mode, int(TrafficMode::Low));
+
+        mgr.setTrafficMode(TrafficMode::Medium); // picking a mode during a rule only changes the selection
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Low));
+        QCOMPARE(mgr.manualTrafficMode(), int(TrafficMode::Medium));
+
+        TrafficRule off = always;
+        off.enabled = false;
+        mgr.setTrafficRules({off}); // no rule in effect: the selection applies
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Medium));
+        QVERIFY(!mgr.trafficModeScheduled());
+    }
+
     void higherPriorityGoesFirst()
     {
         // Free slots don't let lower priorities run alongside a higher one: it goes first.

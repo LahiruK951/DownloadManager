@@ -378,10 +378,7 @@ void DownloadManager::setTrafficMode(int mode)
     mode = qBound(0, mode, 2);
     m_manualMode = mode;
     m_db->setSetting(QStringLiteral("TumMode"), mode);
-    // Clicking a mode while a schedule rule is active overrides that rule until its window ends.
-    if (m_activeRule >= 0)
-        m_overriddenRule = m_activeRule;
-    evaluateTrafficRules();
+    evaluateTrafficRules(); // a rule in effect keeps deciding; the selection applies when none does
 }
 
 void DownloadManager::setTrafficRules(const QList<TrafficRule>& rules)
@@ -391,12 +388,13 @@ void DownloadManager::setTrafficRules(const QList<TrafficRule>& rules)
     for (const TrafficRule& r : rules)
         arr.append(QJsonObject::fromVariantMap(r.toMap()));
     m_db->setSetting(QStringLiteral("TumSchedule"), QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
-    m_activeRule = m_overriddenRule = -1;
+    m_activeRule = -1;
     evaluateTrafficRules();
 }
 
 void DownloadManager::evaluateTrafficRules()
 {
+    // Rules take priority: the first enabled rule covering the current time decides the mode.
     const QDateTime now = QDateTime::currentDateTime();
     int active = -1;
     for (int i = 0; i < m_rules.size(); ++i)
@@ -404,12 +402,8 @@ void DownloadManager::evaluateTrafficRules()
             active = i;
             break;
         }
-    if (active != m_activeRule) {
-        m_activeRule = active;
-        if (m_overriddenRule != active)
-            m_overriddenRule = -1; // the overridden window ended
-    }
-    const int mode = trafficModeScheduled() ? m_rules[m_activeRule].mode : m_manualMode;
+    m_activeRule = active;
+    const int mode = active >= 0 ? m_rules[active].mode : m_manualMode;
     const bool modeChanged = mode != m_effectiveMode;
     m_effectiveMode = mode;
     if (modeChanged) {
