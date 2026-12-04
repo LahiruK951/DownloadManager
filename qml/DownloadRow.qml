@@ -75,6 +75,7 @@ Rectangle {
         else if (!d.completed && d.priority === 2) parts.push(qsTr("high priority"))
         else if (!d.completed && d.priority === 0) parts.push(qsTr("low priority"))
         if (d.speedLimit > 0) parts.push(qsTr("max %1").arg(App.fmtSpeed(d.speedLimit * 1024)))
+        if (d.ignoreTrafficRules) parts.push(qsTr("ignores traffic rules"))
         return parts.join("  ·  ")
     }
     readonly property var pill: {
@@ -356,6 +357,14 @@ Rectangle {
             FMenuItem { text: qsTr("Normal"); onTriggered: App.setPrioritySelected(1) }
             FMenuItem { text: qsTr("Low"); onTriggered: App.setPrioritySelected(0) }
         }
+        FMenuItem {
+            id: multiIgnoreRules
+            text: qsTr("Ignore traffic rules")
+            checkable: true
+            // re-read each time the menu opens (the selection's marks aren't a notifying property)
+            checked: multiCtx.visible && App.selectionIgnoresTrafficRules()
+            onTriggered: App.setIgnoreTrafficRulesSelected(!App.selectionIgnoresTrafficRules())
+        }
         FMenuSeparator {}
         FMenu {
             id: multiTagsMenu
@@ -479,6 +488,13 @@ Rectangle {
             checked: row.d.sequential
             visible: row.d.isTorrent && !row.d.completed
             onTriggered: App.setSequential(row.d.id, !row.d.sequential)
+        }
+        FMenuItem {
+            text: qsTr("Ignore traffic rules")
+            checkable: true
+            checked: row.d.ignoreTrafficRules
+            visible: !row.d.completed
+            onTriggered: App.setIgnoreTrafficRules(row.d.id, !row.d.ignoreTrafficRules)
         }
         FMenuItem {
             glyph: Theme.icons.bolt

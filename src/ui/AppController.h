@@ -346,6 +346,10 @@ public:
     Q_INVOKABLE void resolveExisting(qint64 id, int reaction); // answer to "file already exists"
     Q_INVOKABLE void chooseFiles(qint64 id, const QVariantList& wantedIndexes);
     Q_INVOKABLE void setSequential(qint64 id, bool on);
+    // "Ignore traffic rules": the download uses the selected mode while a rule sets another.
+    Q_INVOKABLE void setIgnoreTrafficRules(qint64 id, bool on);
+    Q_INVOKABLE void setIgnoreTrafficRulesSelected(bool on);
+    Q_INVOKABLE bool selectionIgnoresTrafficRules() const; // every selected unfinished one has it
     Q_INVOKABLE QVariantMap torrentDetails(qint64 id) const; // {peers: [...], trackers: [...]}
     // User tags. saveTag: id 0 creates; returns the id (0 if the name is empty or taken).
     Q_INVOKABLE int saveTag(int id, const QString& name, const QString& color, const QString& extensions, const QString& folder);

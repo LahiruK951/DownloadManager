@@ -275,6 +275,14 @@ Rectangle {
                             text: panel.d ? App.fmtSize(panel.d.uploaded) + "  ·  " + qsTr("ratio") + " " + panel.d.ratio.toFixed(2)
                                             + "  ·  ↑ " + App.fmtSpeed(panel.d.uploadSpeed) : ""
                         }
+                        InfoLabel { text: qsTr("Traffic rules"); visible: panel.d && panel.d.ignoreTrafficRules && !panel.d.completed }
+                        InfoValue {
+                            visible: panel.d && panel.d.ignoreTrafficRules && !panel.d.completed
+                            readonly property var modeNames: [qsTr("Snail"), qsTr("Medium"), qsTr("High")]
+                            text: App.trafficScheduled && App.activeTrafficMode !== App.trafficMode
+                                  ? qsTr("Ignored: uses %1, the mode you picked").arg(modeNames[App.trafficMode])
+                                  : qsTr("Ignored (no effect now: no rule sets a different mode)")
+                        }
                         InfoLabel { text: qsTr("Schedule"); visible: panel.d && panel.d.scheduled }
                         InfoValue { visible: panel.d && panel.d.scheduled; text: panel.d ? panel.d.scheduleText : "" }
                         InfoLabel { text: qsTr("Added") }
