@@ -64,6 +64,25 @@ void DownloadManager::schedule()
             persist(d);
         }
 
+    // Priority works in tiers: while a download of higher priority is active (running, waiting for
+    // a slot, or about to retry by itself), lower ones wait even when slots are free, so a "High"
+    // download really goes first and the rest follow when it is done. Paused ones don't count.
+    auto active = [&](Download* d) {
+        return d->running() || (d->queued() && d->inScheduleWindow(now) && !d->moving())
+            || (d->failed() && d->autoRetryAt.isValid());
+    };
+    int top = -1;
+    for (Download* d : m_list)
+        if (active(d))
+            top = qMax(top, d->priority());
+    for (Download* d : m_list)
+        if (d->running() && d->priority() < top) {
+            stopDownload(d);
+            d->setState(Download::Queued);
+            d->addLog(tr("Waiting: a download with higher priority goes first"));
+            persist(d);
+        }
+
     int running = int(std::count_if(m_list.begin(), m_list.end(), [](Download* d) { return d->running(); }));
 
     // Too many running after switching to a lower mode: send the newest back to the queue.
@@ -79,12 +98,12 @@ void DownloadManager::schedule()
     }
 
     QList<Download*> queue;
-    for (Download* d : m_list)
-        if (d->queued() && d->inScheduleWindow(now) && !d->moving())
+    for (Download* d : m_list) {
+        d->setPriorityHold(d->queued() && d->priority() < top);
+        if (d->queued() && d->inScheduleWindow(now) && !d->moving() && d->priority() >= top)
             queue.append(d);
+    }
     std::stable_sort(queue.begin(), queue.end(), [](Download* a, Download* b) {
-        if (a->priority() != b->priority())
-            return a->priority() > b->priority();
         return a->queueOrder() < b->queueOrder(); // the user's order (first come, first served by default)
     });
     for (Download* d : queue) {

@@ -44,6 +44,7 @@ class Download : public QObject {
     Q_PROPERTY(bool scheduled READ scheduled NOTIFY changed)
     Q_PROPERTY(QString scheduleText READ scheduleText NOTIFY changed)
     Q_PROPERTY(bool waitingForSchedule READ waitingForSchedule NOTIFY changed)
+    Q_PROPERTY(bool waitingForPriority READ waitingForPriority NOTIFY changed) // queued behind higher-priority downloads
     // BitTorrent
     Q_PROPERTY(bool isTorrent READ isTorrent CONSTANT)
     Q_PROPERTY(bool seeding READ seeding NOTIFY changed)
@@ -125,6 +126,8 @@ public:
     QString scheduleText() const { return rec.scheduled ? rec.schedule.text() : QString(); }
     bool inScheduleWindow(const QDateTime& now) const { return !rec.scheduled || rec.schedule.contains(now); }
     bool waitingForSchedule() const { return queued() && !inScheduleWindow(QDateTime::currentDateTime()); }
+    bool waitingForPriority() const { return queued() && m_priorityHold; }
+    void setPriorityHold(bool on) { if (m_priorityHold != on) { m_priorityHold = on; emit changed(); } }
 
     bool isTorrent() const { return rec.moduleUid == QLatin1String("downloadsbt"); }
     bool seeding() const { return m_seeding; }
@@ -238,5 +241,6 @@ private:
     bool m_converting = false;
     QVariantList m_pendingFiles;
     double m_convertProgress = -1;
+    bool m_priorityHold = false;
     QString m_hashText;
 };

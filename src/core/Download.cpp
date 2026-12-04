@@ -33,7 +33,7 @@ qint64 Download::eta() const
 QString Download::stateText() const
 {
     switch (rec.state) {
-    case Queued: return waitingForSchedule() ? tr("Scheduled") : tr("Queued");
+    case Queued: return waitingForSchedule() ? tr("Scheduled") : waitingForPriority() ? tr("Waiting for higher priority") : tr("Queued");
     case Starting: return tr("Connecting");
     case Downloading: return tr("Downloading");
     case Paused: return tr("Paused");

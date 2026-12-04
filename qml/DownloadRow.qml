@@ -71,6 +71,9 @@ Rectangle {
             else if (d.connections > 0) parts.push(d.connections + " " + (d.connections === 1 ? qsTr("connection") : qsTr("connections")))
         }
         if (d.scheduled && !d.waitingForSchedule) parts.push(d.scheduleText)
+        if (d.waitingForPriority) parts.push(qsTr("waits for higher-priority downloads"))
+        else if (!d.completed && d.priority === 2) parts.push(qsTr("high priority"))
+        else if (!d.completed && d.priority === 0) parts.push(qsTr("low priority"))
         if (d.speedLimit > 0) parts.push(qsTr("max %1").arg(App.fmtSpeed(d.speedLimit * 1024)))
         return parts.join("  ·  ")
     }

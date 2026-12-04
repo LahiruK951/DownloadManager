@@ -1102,6 +1102,10 @@
         <source>Checksum does not match</source>
         <translation>La suma de comprobación no coincide</translation>
     </message>
+    <message>
+        <source>Waiting for higher priority</source>
+        <translation>Espera a mayor prioridad</translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>
@@ -1432,6 +1436,10 @@
         <source>Address changed to %1</source>
         <translation>Dirección cambiada a %1</translation>
     </message>
+    <message>
+        <source>Waiting: a download with higher priority goes first</source>
+        <translation>En espera: primero va una descarga de mayor prioridad</translation>
+    </message>
 </context>
 <context>
     <name>DownloadRow</name>
@@ -1734,6 +1742,18 @@
     <message>
         <source>Open website (%1)</source>
         <translation>Abrir sitio web (%1)</translation>
+    </message>
+    <message>
+        <source>waits for higher-priority downloads</source>
+        <translation>espera a las descargas de mayor prioridad</translation>
+    </message>
+    <message>
+        <source>high priority</source>
+        <translation>prioridad alta</translation>
+    </message>
+    <message>
+        <source>low priority</source>
+        <translation>prioridad baja</translation>
     </message>
 </context>
 <context>

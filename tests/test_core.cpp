@@ -2723,6 +2723,52 @@ private slots:
         QVERIFY(a->queued() && b->queued());
     }
 
+    void higherPriorityGoesFirst()
+    {
+        // Free slots don't let lower priorities run alongside a higher one: it goes first.
+        RangeServer srv;
+        srv.data = makeData(2 * 1024 * 1024);
+        srv.chunk = 8 * 1024; // slow, so nothing finishes while we look
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.addEngine(new WwwEngine);
+        mgr.load();
+        QVERIFY(mgr.limits(mgr.trafficMode()).maxDownloads >= 3);
+
+        Download* older = mgr.add(srv.url("/older.bin"), dir.path(), {}, true);
+        QTRY_VERIFY_WITH_TIMEOUT(older->running(), 5000);
+        Download* newer = mgr.add(srv.url("/newer.bin"), dir.path(), {}, false);
+        QVERIFY(newer->paused());
+        mgr.setPriority(newer, 2);
+        QVERIFY(older->running()); // a paused download holds nobody back
+        mgr.resume(newer);
+        QTRY_VERIFY_WITH_TIMEOUT(newer->running(), 5000);
+        QVERIFY(older->queued() && older->waitingForPriority()); // stepped aside
+        QCOMPARE(older->stateText(), QStringLiteral("Waiting for higher priority"));
+
+        Download* low = mgr.add(srv.url("/low.bin"), dir.path(), {}, false);
+        mgr.setPriority(low, 0);
+        mgr.resume(low);
+        QVERIFY(low->queued() && low->waitingForPriority());
+
+        mgr.pause(newer); // the high one is out of the way: normal runs, low still waits for it
+        QTRY_VERIFY_WITH_TIMEOUT(older->running(), 5000);
+        QVERIFY(!older->waitingForPriority());
+        QVERIFY(low->queued() && low->waitingForPriority());
+
+        mgr.setPriority(newer, 1);
+        mgr.resume(newer); // same priority now: both run, slots allowing
+        QTRY_VERIFY_WITH_TIMEOUT(newer->running(), 5000);
+        QVERIFY(older->running());
+        QVERIFY(low->queued());
+        mgr.pause(older);
+        mgr.pause(newer);
+        QTRY_VERIFY_WITH_TIMEOUT(low->running(), 5000);
+    }
+
     void userTags()
     {
         QCOMPARE(Tag::parseExtensions(" ISO, .img;*.Zip  iso "), (QStringList{"iso", "img", "zip"}));
