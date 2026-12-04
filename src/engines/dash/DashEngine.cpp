@@ -199,13 +199,16 @@ void DashEngine::pump(qint64 id)
         finishTracks(t);
         return;
     }
-    const qint64 cap = t.limit > 0 ? (m_limit > 0 ? qMin(t.limit, m_limit) : t.limit) : m_limit;
+    // The task's pool: the traffic mode's limits, or the selected mode's when it ignores rules.
+    const qint64 poolLimit = t.p.exempt ? m_exLimit : m_limit;
+    const int maxConn = t.p.exempt ? m_exMaxConn : m_maxConn;
+    const qint64 cap = t.limit > 0 ? (poolLimit > 0 ? qMin(t.limit, poolLimit) : t.limit) : poolLimit;
     if (cap > 0 && t.window.elapsed() < 1000 && t.windowBytes >= cap)
         return; // over the speed limit for this second; emitStats() pumps again
     int inFlight = 0;
     for (const auto& trk : t.tracks)
         inFlight += int(trk->inFlight.size());
-    while (inFlight < m_maxConn) {
+    while (inFlight < maxConn) {
         // The track that is furthest behind (relative to its length) goes next, so both finish together.
         Track* next = nullptr;
         int nextIndex = -1;
@@ -474,4 +477,12 @@ void DashEngine::setTaskSpeedLimit(qint64 id, qint64 bytesPerSec)
 {
     if (Task* t = task(id))
         t->limit = bytesPerSec;
+}
+
+void DashEngine::setTaskExempt(qint64 id, bool exempt)
+{
+    if (Task* t = task(id); t && t->p.exempt != exempt) {
+        t->p.exempt = exempt;
+        pump(id); // a higher connection count or speed applies right away
+    }
 }

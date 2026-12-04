@@ -2755,6 +2755,17 @@ private slots:
         QVERIFY(!mgr.trafficModeScheduled());
     }
 
+    void poolShareSplitsEvenly()
+    {
+        // BitTorrent's split of a pool limit while some torrents ignore traffic rules.
+        QCOMPARE(TrafficMode::poolShare(0, 3, 0), qint64(0));             // unlimited pool, no own cap
+        QCOMPARE(TrafficMode::poolShare(0, 3, 5000), qint64(5000));       // unlimited pool: own cap only
+        QCOMPARE(TrafficMode::poolShare(300000, 3, 0), qint64(100000));   // equal shares
+        QCOMPARE(TrafficMode::poolShare(300000, 3, 50000), qint64(50000)); // own cap below the share
+        QCOMPARE(TrafficMode::poolShare(300000, 0, 0), qint64(300000));
+        QCOMPARE(TrafficMode::poolShare(2000, 4, 0), qint64(1024));       // never below 1 KB/s
+    }
+
     void ignoreRulesHasOwnSlots()
     {
         // Rule Snail (1 at a time) while High (6) is selected: a download marked "Ignore traffic

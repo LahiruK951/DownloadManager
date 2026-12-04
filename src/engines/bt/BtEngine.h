@@ -38,6 +38,8 @@ public:
     void setSeedRatio(double ratio) override;
     void setFileWanted(qint64 id, int index, bool wanted) override;
     void setTaskSpeedLimit(qint64 id, qint64 bytesPerSec) override;
+    void setExemptLimits(qint64 speed, int maxConnections, qint64 upload) override;
+    void setTaskExempt(qint64 id, bool exempt) override;
     void chooseFiles(qint64 id, const QList<int>& wanted) override;
     void setSequential(qint64 id, bool on) override;
     QVariantMap details(qint64 id) const override;
@@ -60,6 +62,7 @@ private:
         bool pickFiles = false;     // pause for file selection once the file list is known
         bool awaitingFiles = false; // paused, waiting for chooseFiles()
         bool sequential = false;
+        bool exempt = false;        // ignores traffic rules: the exempt pool's limits
         QByteArray lastResume;
         QVariantList lastFiles;
         QPointer<QNetworkReply> fetch;
@@ -76,6 +79,9 @@ private:
     QString finalPath(const Task& t) const;
     QVariantList fileList(const Task& t) const; // [{index, name, size}] without pad files
     void maybeAwaitFiles(Task& t);
+    // Session and per-torrent limits from both pools. With no exempt torrent, the session-wide
+    // limits do it all (as before); otherwise each torrent gets its pool's share.
+    void applyLimits();
 
     std::unique_ptr<libtorrent::session> m_ses;
     std::map<qint64, Task> m_tasks;
@@ -83,6 +89,10 @@ private:
     QNetworkAccessManager m_nam;
     QString m_stateDir;
     double m_ratio = 1.0;
+    qint64 m_limit = 0, m_upLimit = 0;     // the normal pool (traffic mode), bytes/s, 0 = unlimited
+    int m_maxConn = 8;
+    qint64 m_exLimit = 0, m_exUpLimit = 0; // the pool of torrents ignoring traffic rules
+    int m_exMaxConn = 8;
     int m_tick = 0;
     bool m_down = false;
     bool m_offline = false;

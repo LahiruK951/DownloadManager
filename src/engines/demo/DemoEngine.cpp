@@ -44,6 +44,7 @@ void DemoEngine::start(const TaskParams& p)
     t.failLogin = fail == QLatin1String("401");
     t.bt = q.queryItemValue(QStringLiteral("bt")) == QLatin1String("1");
     t.waiting = q.queryItemValue(QStringLiteral("pick")) == QLatin1String("1") && p.resumeData.isEmpty();
+    t.exempt = p.exempt;
     const qint64 resumed = QJsonDocument::fromJson(p.resumeData).object().value(QStringLiteral("received")).toInteger(-1);
     t.received = resumed >= 0 ? double(resumed) : t.total * q.queryItemValue(QStringLiteral("start")).toDouble();
     m_tasks.insert(p.id, t);
@@ -119,8 +120,8 @@ void DemoEngine::tick()
             continue;
         }
         double sp = t.speed * (0.85 + 0.3 * QRandomGenerator::global()->generateDouble());
-        if (m_limit > 0)
-            sp = qMin(sp, double(m_limit));
+        if (const qint64 limit = t.exempt ? m_exLimit : m_limit; limit > 0)
+            sp = qMin(sp, double(limit));
         t.received = qMin(double(t.total), t.received + sp * 0.5);
 
         TaskStats s;

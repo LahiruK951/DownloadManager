@@ -20,6 +20,8 @@ public:
     void stop(qint64 id) override;
     void setSpeedLimit(qint64 bytesPerSec) override { m_limit = bytesPerSec; }
     void setMaxConnections(int) override {}
+    void setExemptLimits(qint64 speed, int, qint64) override { m_exLimit = speed; }
+    void setTaskExempt(qint64 id, bool exempt) override { if (m_tasks.contains(id)) m_tasks[id].exempt = exempt; }
     void chooseFiles(qint64 id, const QList<int>& wanted) override;
     QVariantMap details(qint64 id) const override;
     QHash<qint64, QByteArray> shutdown() override;
@@ -35,6 +37,7 @@ private:
         bool failLogin = false;
         bool bt = false;
         bool waiting = false; // pick=1 until chooseFiles()
+        bool exempt = false;  // ignores traffic rules: the exempt pool's limit
         int ticks = 0;
     };
     void tick();
@@ -43,4 +46,5 @@ private:
     QHash<qint64, Task> m_tasks;
     QTimer m_timer;
     qint64 m_limit = 0;
+    qint64 m_exLimit = 0;
 };
