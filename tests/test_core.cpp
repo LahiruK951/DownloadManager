@@ -4238,6 +4238,55 @@ private slots:
         for (auto& s : task.segments())
             s->h = nullptr; // nothing to release
     }
+
+    // The progress bar gets a bounded number of runs, whatever the number of segments.
+    void progressBarRunsAreBounded()
+    {
+        const qint64 total = 54LL * 1024 * 1024 * 1024;
+        QList<qint64> segs;
+        for (int i = 0; i < 5000; ++i) { // 5000 scattered parts, each partly downloaded
+            const qint64 b = total / 5000 * i;
+            segs << b << b + total / 5000 - 1 << (i % 3 == 0 ? 0 : total / 20000);
+        }
+        const QList<int> runs = Download::barRuns(segs, total);
+        QVERIFY(!runs.isEmpty());
+        QVERIFY2(runs.size() / 2 <= Download::kMaxRuns, qPrintable(QString::number(runs.size() / 2)));
+        for (qsizetype i = 0; i + 1 < runs.size(); i += 2) {
+            QVERIFY(runs[i] < runs[i + 1]);
+            QVERIFY(runs[i + 1] <= Download::kBarCells);
+            if (i + 2 < runs.size())
+                QVERIFY(runs[i + 1] < runs[i + 2]); // sorted, not overlapping
+        }
+        // neighbours touch: one run; a tiny part still shows
+        QCOMPARE(Download::barRuns({0, 499, 500, 500, 999, 500}, 1000), (QList<int>{0, 2000}));
+        QCOMPARE(Download::barRuns({0, 999, 1}, total), (QList<int>{0, 1}));
+        QVERIFY(Download::barRuns({0, 999, 0}, 1000).isEmpty());
+    }
+
+    // The Log tab's model grows row by row and keeps the last kMaxLogLines lines: no full reset
+    // per line (rebuilding the whole list for every line leaked memory in the view).
+    void logModelAppendsRows()
+    {
+        DownloadRecord r;
+        r.id = 7;
+        Download d(r);
+        d.addLog(QStringLiteral("first"));
+        auto* m = qobject_cast<QAbstractItemModel*>(d.logModel());
+        QVERIFY(m);
+        QCOMPARE(m->rowCount(), 1);
+        QVERIFY(m->data(m->index(0, 0)).toString().endsWith(QStringLiteral("  first")));
+        QSignalSpy inserted(m, &QAbstractItemModel::rowsInserted), removed(m, &QAbstractItemModel::rowsRemoved),
+            reset(m, &QAbstractItemModel::modelReset);
+        for (int i = 0; i < int(Download::kMaxLogLines) + 10; ++i)
+            d.addLog(QStringLiteral("line %1").arg(i));
+        QCOMPARE(m->rowCount(), int(Download::kMaxLogLines));
+        QCOMPARE(inserted.count(), int(Download::kMaxLogLines) + 10);
+        QCOMPARE(removed.count(), 11);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(d.log().size(), Download::kMaxLogLines);
+        QVERIFY(m->data(m->index(m->rowCount() - 1, 0)).toString().endsWith(QStringLiteral("line 509")));
+        QCOMPARE(m->roleNames().value(Qt::DisplayRole), QByteArray("line"));
+    }
 };
 
 QTEST_MAIN(TestCore)

@@ -1,4 +1,5 @@
 #pragma once
+#include <QAbstractListModel>
 #include <QDateTime>
 #include <QDir>
 #include <QObject>
@@ -7,6 +8,35 @@
 
 #include "core/DownloadRecord.h"
 #include "core/Types.h"
+
+// A download's log lines for a list view. Lines are appended (and the oldest dropped) row by row:
+// the view then creates only the new rows instead of rebuilding the whole list for every line.
+class LogModel : public QAbstractListModel {
+    Q_OBJECT
+public:
+    explicit LogModel(const QStringList& lines, QObject* parent = nullptr)
+        : QAbstractListModel(parent), m_lines(lines) {}
+    int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : int(m_lines.size()); }
+    QVariant data(const QModelIndex& index, int role) const override
+    {
+        return role == Qt::DisplayRole && index.row() >= 0 && index.row() < m_lines.size() ? QVariant(m_lines.at(index.row())) : QVariant();
+    }
+    QHash<int, QByteArray> roleNames() const override { return {{Qt::DisplayRole, "line"}}; }
+    void append(const QString& line, qsizetype max)
+    {
+        if (m_lines.size() >= max) {
+            beginRemoveRows({}, 0, 0);
+            m_lines.removeFirst();
+            endRemoveRows();
+        }
+        beginInsertRows({}, int(m_lines.size()), int(m_lines.size()));
+        m_lines.append(line);
+        endInsertRows();
+    }
+
+private:
+    QStringList m_lines;
+};
 
 // A download as seen by the UI: persistent record + live statistics.
 class Download : public QObject {
@@ -37,8 +67,9 @@ class Download : public QObject {
     Q_PROPERTY(QString category READ category NOTIFY categoryChanged)
     Q_PROPERTY(QDateTime created READ created CONSTANT)
     Q_PROPERTY(QDateTime finishedAt READ finishedAt NOTIFY changed)
-    Q_PROPERTY(QVariantList segments READ segments NOTIFY changed)
+    Q_PROPERTY(QVariantList segments READ segments NOTIFY segmentsChanged) // [from, to] runs on disk, 0..1
     Q_PROPERTY(QStringList log READ log NOTIFY logChanged)
+    Q_PROPERTY(QObject* logModel READ logModel CONSTANT) // the same lines as a list model (the Log tab)
     Q_PROPERTY(int priority READ priority NOTIFY changed)
     // scheduling
     Q_PROPERTY(bool scheduled READ scheduled NOTIFY changed)
@@ -121,6 +152,8 @@ public:
     QDateTime finishedAt() const { return rec.finished; }
     QVariantList segments() const;
     QStringList log() const { return m_log; }
+    QObject* logModel();
+    static constexpr qsizetype kMaxLogLines = 500;
     int priority() const { return rec.priority; }
 
     bool scheduled() const { return rec.scheduled; }
@@ -217,10 +250,16 @@ public:
     void setSeeding(bool on);
     void addLog(const QString& line);
     void notify() { emit changed(); }
+    // What the progress bar shows: the parts on disk as merged runs on a 0..kBarCells scale
+    // (a long download with many connections would otherwise mean thousands of blocks).
+    static constexpr int kBarCells = 2000;
+    static constexpr int kMaxRuns = 200;
+    static QList<int> barRuns(const QList<qint64>& segs, qint64 total);
 
 signals:
     void changed();
     void logChanged();
+    void segmentsChanged();
     void stateChanged();
     void titleChanged();
     void filesChanged();
@@ -231,7 +270,11 @@ private:
     double m_speed = 0;
     int m_connections = 0;
     QList<qint64> m_segs; // triples begin,end,done
+    QList<int> m_runs;    // barRuns() of m_segs: pairs from,to
+    void updateRuns();
     QStringList m_log;
+    LogModel* m_logModel = nullptr; // made when a view asks for it
+    bool m_logPending = false; // logChanged is due (sent at most a few times a second)
     bool m_seeding = false;
     double m_uploadSpeed = 0;
     qint64 m_uploaded = 0;

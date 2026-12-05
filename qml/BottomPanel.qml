@@ -224,7 +224,7 @@ Rectangle {
                         }
                         SegmentBar {
                             Layout.fillWidth: true
-                            segments: panel.d ? panel.d.segments : []
+                            segments: panel.d && tabs.currentIndex === 0 ? panel.d.segments : []
                         }
                     }
 
@@ -406,22 +406,27 @@ Rectangle {
             ListView {
                 id: logView
                 clip: true
-                model: panel.d ? panel.d.log : []
+                // A model that grows row by row (only while shown), not a list rebuilt for every line.
+                model: panel.d && tabs.currentIndex === 2 ? panel.d.logModel : null
                 ScrollBar.vertical: ScrollBar {}
                 topMargin: 10
                 bottomMargin: 10
                 spacing: 2
                 onCountChanged: positionViewAtEnd()
+                Connections { // at 500 lines the count stays the same: follow new lines anyway
+                    target: logView.model
+                    function onRowsInserted() { logView.positionViewAtEnd() }
+                }
                 delegate: TextEdit {
-                    required property string modelData
+                    required property string line
                     width: logView.width
                     leftPadding: 20
                     rightPadding: 20
-                    text: modelData
+                    text: line
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
-                    color: modelData.indexOf("Error") >= 0 ? Theme.error : Theme.text
+                    color: line.indexOf("Error") >= 0 ? Theme.error : Theme.text
                     selectionColor: Theme.accent
                     selectedTextColor: "white"
                     font.family: "Consolas"
