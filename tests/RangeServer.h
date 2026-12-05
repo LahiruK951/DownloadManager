@@ -23,6 +23,9 @@ public:
     QHash<QByteArray, QByteArray> redirects; // path -> Location (302), e.g. a site handing out signed links
     QHash<QByteArray, int> pathStatus;       // path -> error status for that path only (an expired link)
     QList<QByteArray> paths;                 // the path of every request
+    int maxActive = 0;       // > 0: only this many responses at once, the rest get 503 (a busy file host)
+    QByteArray busyHeaders;  // extra header lines with that 503, each ending in "\r\n"
+    int busy = 0;            // 503 answers sent for maxActive
     int unauthorized = 0;    // 401 answers sent
     int open = 0, peakOpen = 0;       // concurrent connections now / at most
     int active = 0, peakActive = 0;   // responses being sent now / at most (closing sockets don't count)
@@ -82,6 +85,14 @@ private:
             }
             if (const int st = failStatus ? failStatus : pathStatus.value(path)) {
                 sock->write("HTTP/1.1 " + QByteArray::number(st) + " Error\r\n" + failHeaders
+                            + "Content-Length: 0\r\nConnection: close\r\n\r\n");
+                sock->disconnectFromHost();
+                return;
+            }
+
+            if (maxActive > 0 && active >= maxActive) {
+                ++busy;
+                sock->write("HTTP/1.1 503 Service Unavailable\r\n" + busyHeaders
                             + "Content-Length: 0\r\nConnection: close\r\n\r\n");
                 sock->disconnectFromHost();
                 return;

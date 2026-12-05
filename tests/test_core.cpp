@@ -11,6 +11,8 @@
 #include <curl/curl.h>
 
 #include "RangeServer.h"
+#include "engines/www/CurlWorker.h"
+#include "engines/www/HttpTask.h"
 #include "HlsServer.h"
 #include "core/Aes128.h"
 #include "core/FileMover.h"
@@ -4132,6 +4134,109 @@ private slots:
         QVERIFY2(o.finished, qPrintable(o.error));
         QVERIFY(readAll(o.path) == srv.data);
         QVERIFY2(t.elapsed() >= 2000, qPrintable(QStringLiteral("took only %1 ms").arg(t.elapsed())));
+    }
+
+    // A file host that allows only a few connections answers the rest with 503 (uploadhaven and
+    // co.). The download has to settle on what the server accepts. It used to open a new
+    // connection, and split off a new segment, for every refusal: thousands of requests,
+    // segments and log lines, and a UI that slowed to a halt over a long download.
+    void busyServerKeepsToAcceptedConnections()
+    {
+        RangeServer srv;
+        srv.data = makeData(24 * 1024 * 1024);
+        srv.chunk = 8 * 1024; // about 5 s with 3 connections
+        srv.intervalMs = 5;
+        srv.maxActive = 3;
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        WwwEngine eng;
+        eng.setMaxConnections(16);
+        QSignalSpy fin(&eng, &DownloadEngine::finished), fail(&eng, &DownloadEngine::failed);
+        QSignalSpy stats(&eng, &DownloadEngine::stats), log(&eng, &DownloadEngine::log);
+        eng.start(params(41, srv.url("/busy.bin"), dir.path(), 16));
+        const Outcome o = waitForEnd(fin, fail, 90000);
+        QVERIFY2(o.finished, qPrintable(o.error));
+        QVERIFY(readAll(o.path) == srv.data);
+
+        qsizetype maxSegs = 0;
+        for (const auto& args : stats)
+            maxSegs = qMax(maxSegs, args.at(0).value<TaskStats>().segments.size() / 3);
+        QStringList lines;
+        for (const auto& args : log)
+            lines << args.at(1).toString();
+        const QString all = lines.join(QLatin1Char('\n'));
+        QVERIFY2(maxSegs <= 20, qPrintable(QStringLiteral("%1 segments").arg(maxSegs)));
+        QVERIFY2(srv.busy < 60, qPrintable(QStringLiteral("%1 requests turned away").arg(srv.busy)));
+        QVERIFY2(lines.size() < 15, qPrintable(all));
+        QVERIFY2(all.contains(QStringLiteral("turns away extra connections (HTTP 503); using 3")), qPrintable(all));
+    }
+
+    // A server that keeps failing for every connection: the first error is logged in full, the
+    // repeats only as a count, instead of one line per connection and retry.
+    void repeatedConnectionErrorsAreCounted()
+    {
+        RangeServer srv;
+        srv.data = makeData(8 * 1024 * 1024);
+        srv.chunk = 16 * 1024;
+        srv.intervalMs = 5;
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        WwwEngine eng;
+        eng.setMaxConnections(8);
+        TaskParams p = params(42, srv.url("/flaky.bin"), dir.path(), 8);
+        const QByteArray resume = downloadPartly(eng, p, srv.data.size());
+        QVERIFY(!resume.isEmpty());
+
+        srv.failStatus = 500; // broken, not busy: every connection fails and retries
+        QSignalSpy fin(&eng, &DownloadEngine::finished), fail(&eng, &DownloadEngine::failed), log(&eng, &DownloadEngine::log);
+        p.resumeData = resume;
+        eng.start(p);
+        QTest::qWait(2500);
+        srv.failStatus = 0;
+        const Outcome o = waitForEnd(fin, fail, 60000);
+        QVERIFY2(o.finished, qPrintable(o.error));
+        QVERIFY(readAll(o.path) == srv.data);
+
+        QStringList lines;
+        for (const auto& args : log)
+            lines << args.at(1).toString();
+        const QString all = lines.join(QLatin1Char('\n'));
+        const auto full = std::count_if(lines.begin(), lines.end(), [](const QString& l) { return l.startsWith(QStringLiteral("Connection ")); });
+        QVERIFY2(full >= 1 && full <= 2, qPrintable(all));
+        QVERIFY2(all.contains(QStringLiteral("The same error happened")), qPrintable(all));
+    }
+
+    // Finished neighbours that no connection uses are joined during the download (and on resume),
+    // so the segment list stays short however often connections come and go.
+    void finishedSegmentsAreMerged()
+    {
+        CurlWorker worker; // not started: only the segment list is used
+        HttpTask task(&worker, params(43, QStringLiteral("http://127.0.0.1:1/x.bin"), QDir::tempPath()));
+        auto add = [&](qint64 b, qint64 e, qint64 done, bool busy = false) {
+            auto s = std::make_unique<Segment>();
+            s->begin = b;
+            s->end = e;
+            s->done = done;
+            s->task = &task;
+            if (busy)
+                s->h = reinterpret_cast<CURL*>(&task); // stands for an open connection; never used
+            task.segments().push_back(std::move(s));
+        };
+        add(300, 399, 100);
+        add(0, 99, 100);
+        add(100, 199, 100);
+        add(200, 299, 100, true); // a connection still holds it (just finished its range)
+        add(400, 499, 100);
+        add(500, 599, 100);
+        add(600, 699, 40);         // unfinished
+        add(700, 799, 100);
+        task.compactSegments();
+        QStringList got;
+        for (const auto& s : task.segments())
+            got << QStringLiteral("%1-%2:%3").arg(s->begin).arg(s->end).arg(s->done);
+        QCOMPARE(got, (QStringList{"0-199:200", "200-299:100", "300-599:300", "600-699:40", "700-799:100"}));
+        for (auto& s : task.segments())
+            s->h = nullptr; // nothing to release
     }
 };
 

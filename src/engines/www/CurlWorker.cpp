@@ -26,6 +26,56 @@ CurlWorker::~CurlWorker()
     curl_multi_cleanup(m_multi);
 }
 
+void CurlWorker::queueStats(const TaskStats& st)
+{
+    QMutexLocker l(&m_outMx);
+    m_outStats.insert(st.id, st); // only the newest matters
+    scheduleDeliveryLocked();
+}
+
+void CurlWorker::queueLog(qint64 id, const QString& line)
+{
+    static constexpr qsizetype kMaxPending = 2000;
+    QMutexLocker l(&m_outMx);
+    if (m_outLog.size() >= kMaxPending) { // the UI thread is far behind: keep the newest
+        m_outLog.removeFirst();
+        ++m_outDropped;
+    }
+    m_outLog.append({id, line});
+    scheduleDeliveryLocked();
+}
+
+void CurlWorker::scheduleDeliveryLocked()
+{
+    // One pending hand-over at a time. It is queued behind everything already sent (meta,
+    // finished, ...), and what is added before it runs goes with it, so the order is kept.
+    if (m_outPosted)
+        return;
+    m_outPosted = true;
+    QMetaObject::invokeMethod(this, "deliver", Qt::QueuedConnection);
+}
+
+void CurlWorker::deliver()
+{
+    QHash<qint64, TaskStats> st;
+    QList<QPair<qint64, QString>> lines;
+    qint64 dropped = 0;
+    {
+        QMutexLocker l(&m_outMx);
+        st.swap(m_outStats);
+        lines.swap(m_outLog);
+        dropped = m_outDropped;
+        m_outDropped = 0;
+        m_outPosted = false;
+    }
+    if (dropped > 0 && !lines.isEmpty())
+        emit log(lines.first().first, QStringLiteral("(%1 log lines skipped: too many at once)").arg(dropped));
+    for (const auto& [id, line] : lines)
+        emit log(id, line);
+    for (const TaskStats& s : std::as_const(st))
+        emit stats(s);
+}
+
 void CurlWorker::post(std::function<void()> fn)
 {
     {
@@ -205,7 +255,7 @@ void CurlWorker::run()
             const double dt = double(now - lastStats) / 1000.0;
             for (auto& [id, t] : m_tasks)
                 if (!t->isDead())
-                    emit stats(t->stats(dt));
+                    queueStats(t->stats(dt));
             lastStats = now;
         }
         if (now - lastResume >= 2000) {
