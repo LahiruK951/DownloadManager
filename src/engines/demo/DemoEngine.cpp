@@ -45,6 +45,7 @@ void DemoEngine::start(const TaskParams& p)
     t.bt = q.queryItemValue(QStringLiteral("bt")) == QLatin1String("1");
     t.waiting = q.queryItemValue(QStringLiteral("pick")) == QLatin1String("1") && p.resumeData.isEmpty();
     t.exempt = p.exempt;
+    t.logsPerTick = qBound(0, q.queryItemValue(QStringLiteral("logs")).toInt(), 1000);
     const qint64 resumed = QJsonDocument::fromJson(p.resumeData).object().value(QStringLiteral("received")).toInteger(-1);
     t.received = resumed >= 0 ? double(resumed) : t.total * q.queryItemValue(QStringLiteral("start")).toDouble();
     m_tasks.insert(p.id, t);
@@ -139,6 +140,8 @@ void DemoEngine::tick()
             s.segments << b << e << qint64((e - b + 1) * f);
         }
         emit stats(s);
+        for (int i = 0; i < t.logsPerTick; ++i)
+            emit log(id, QStringLiteral("Demo connection %1: still going at %2 bytes").arg(i + 1).arg(s.received));
         if (qint64(t.received) >= t.total) {
             const QString path = t.path;
             QDir().mkpath(QFileInfo(path).absolutePath()); // empty placeholder so "Open"/missing-file logic behaves

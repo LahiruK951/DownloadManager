@@ -121,8 +121,9 @@ def channel_request(pipe, obj, timeout=20.0):
     return result.get("t"), result.get("r")
 
 
-def launch(exe, profile, dev_open):
+def launch(exe, profile, dev_open, extra_env=None):
     env = dict(os.environ)
+    env.update(extra_env or {})
     env.update({"FLUXDM_DATA_DIR": profile, "QT_QPA_PLATFORM": "offscreen",
                 "QT_QPA_FONTDIR": os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts")})
     if dev_open:
@@ -153,7 +154,7 @@ def db_state(profile):
     path = os.path.join(profile, "db.sqlite")
     try:
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
-        row = c.execute("select receivedBytes, totalBytes, resumeData, state from downloads order by id limit 1").fetchone()
+        row = c.execute("select receivedBytes, totalBytes, resumeData, state from downloads order by id desc limit 1").fetchone()
         c.close()
     except sqlite3.Error:
         return {}
@@ -207,6 +208,8 @@ def main():
     ap.add_argument("--interval", type=float, default=30)
     ap.add_argument("--tab", type=int, default=0, help="bottom panel tab: 0 General, 1 Files, 2 Log, -1 panel closed")
     ap.add_argument("--keep", action="store_true", help="keep the profile and downloaded data")
+    ap.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+                    help="extra environment for the app, e.g. FLUXDM_DEV_DEMO=1 for demo:// links")
     a = ap.parse_args()
 
     exe = os.path.abspath(a.exe)
@@ -223,8 +226,10 @@ def main():
         f.write("bottomPanelCurrentTab=%d\n" % max(0, a.tab))
         f.write("trayHintShown=true\nautoCheckUpdates=false\n")
 
+    extra = dict(e.split("=", 1) for e in a.env)
+
     # 1) add the download, let it get going, stop
-    p, pipe = launch(exe, profile, None)
+    p, pipe = launch(exe, profile, None, extra)
     t, r = channel_request(pipe, {"cmd": "download", "url": a.url, "silent": True})
     print("add:", r, flush=True)
     time.sleep(8)
@@ -234,7 +239,7 @@ def main():
 
     # 2) the measured run, with the download selected and the panel open
     dev_open = {0: "panel", 1: "panel-files", 2: "panel-log"}.get(a.tab, "")
-    p, pipe = launch(exe, profile, dev_open or None)
+    p, pipe = launch(exe, profile, dev_open or None, extra)
     if not dev_open:  # panel closed: nothing to open
         pass
     logs = LogCounter(os.path.join(profile, "logs"))
