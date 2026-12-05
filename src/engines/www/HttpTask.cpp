@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QUrl>
 #include <algorithm>
 
@@ -17,6 +18,9 @@
 namespace {
 constexpr qint64 kMinSplit = 512 * 1024; // never create a segment smaller than this
 constexpr int kMaxRetries = 5;
+constexpr qint64 kProbeFirstMs = 60 * 1000;     // a server that turned connections away: try one more after this
+constexpr qint64 kProbeMaxMs = 10 * 60 * 1000;  // ... doubling (up to this) while it keeps refusing
+constexpr qint64 kRepeatWindowMs = 60 * 1000;   // the same error within this is only counted
 
 qint64 parseContentRangeTotal(const QByteArray& v)
 {
@@ -44,7 +48,7 @@ HttpTask::~HttpTask()
     m_file.close();
 }
 
-void HttpTask::log(const QString& line) { emit m_w->log(m_p.id, line); }
+void HttpTask::log(const QString& line) { m_w->queueLog(m_p.id, line); }
 
 bool HttpTask::isHttp() const
 {
@@ -117,6 +121,7 @@ void HttpTask::complete()
         return;
     }
     m_finalPath = target;
+    reportRepeats(m_w->nowMs(), true);
     log(QStringLiteral("Download complete: %1").arg(QDir::toNativeSeparators(target)));
     m_dead = true;
     emit m_w->finished(m_p.id, target);
@@ -127,6 +132,7 @@ void HttpTask::fail(const QString& error)
     for (auto& s : m_segs)
         releaseHandle(s.get());
     m_file.close();
+    reportRepeats(m_w->nowMs(), true);
     log(QStringLiteral("Error: %1").arg(error));
     m_dead = true;
     emit m_w->failed(m_p.id, error, resumeData());
@@ -140,7 +146,7 @@ void HttpTask::startSegment(Segment* s)
     if (!h) { // out of memory or handles: try this connection again shortly
         s->h = nullptr;
         s->retryAt = m_w->nowMs() + 1000;
-        log(QStringLiteral("Cannot open a connection now; trying again"));
+        logRepeated(QStringLiteral("Cannot open a connection now; trying again"), m_w->nowMs());
         return;
     }
     s->h = h;
@@ -156,6 +162,7 @@ void HttpTask::startSegment(Segment* s)
     s->lastModified.clear();
     s->errbuf[0] = 0;
     s->retryAt = 0;
+    s->retryAfterSec = 0;
 
     if (!m_resumable && m_metaKnown)
         s->done = 0; // cannot resume: restart this (only) segment from the beginning
@@ -230,7 +237,8 @@ void HttpTask::startSegment(Segment* s)
         curl_easy_cleanup(h);
         s->h = nullptr;
         s->retryAt = m_w->nowMs() + 1000;
-        log(QStringLiteral("Cannot start a connection (%1); trying again").arg(QString::fromUtf8(curl_multi_strerror(mc))));
+        logRepeated(QStringLiteral("Cannot start a connection (%1); trying again").arg(QString::fromUtf8(curl_multi_strerror(mc))),
+                    m_w->nowMs());
     }
 }
 
@@ -280,6 +288,7 @@ size_t HttpTask::headerCb(char* ptr, size_t size, size_t nmemb, void* userdata)
         s->lastModified.clear();
         s->contentType.clear();
         s->browserCheck = false;
+        s->retryAfterSec = 0;
         return len;
     }
     const int c = line.indexOf(':');
@@ -298,6 +307,8 @@ size_t HttpTask::headerCb(char* ptr, size_t size, size_t nmemb, void* userdata)
             s->contentType = val;
         else if (key == "cf-mitigated" && val.toLower().contains("challenge"))
             s->browserCheck = true;
+        else if (key == "retry-after") // seconds; the HTTP-date form is rare and ignored
+            s->retryAfterSec = qBound(0, val.toInt(), 3600);
     }
     return len;
 }
@@ -609,17 +620,39 @@ void HttpTask::onDone(Segment* s, CURLcode rc, qint64 nowMs)
         return;
     }
 
+    // The server is busy, or limits connections, while other connections still work: stay at what
+    // it accepts (this part waits for a free slot) instead of retrying, and splitting, ever more.
+    const bool busy = code == 503 || code == 429;
+    if (busy && m_metaKnown && m_resumable && activeCount() > 0) {
+        const int cap = activeCount();
+        if (m_probing) // it took one more and then turned it away: wait longer before the next try
+            m_probeInterval = qMin(m_probeInterval * 2, kProbeMaxMs);
+        m_probing = false;
+        if (m_probeInterval <= 0)
+            m_probeInterval = kProbeFirstMs;
+        m_capProbeAt = nowMs + qMax<qint64>(m_probeInterval, s->retryAfterSec * 1000LL);
+        if (m_serverCap == 0 || cap < m_serverCap) {
+            m_serverCap = cap;
+            m_capChangedAt = nowMs;
+            m_capCode = int(code);
+        }
+        s->retries = 0;
+        s->retryAt = nowMs + s->retryAfterSec * 1000LL;
+        return;
+    }
+
     const int idx = int(std::find_if(m_segs.begin(), m_segs.end(), [s](const auto& p) { return p.get() == s; }) - m_segs.begin());
     if (++s->retries <= kMaxRetries) {
-        const qint64 delay = 1000LL << (s->retries - 1);
+        const qint64 delay = qMax(1000LL << (s->retries - 1), s->retryAfterSec * 1000LL);
         s->retryAt = nowMs + delay;
-        log(QStringLiteral("Connection %1: %2 (retry %3/%4 in %5 s)").arg(idx + 1).arg(err).arg(s->retries).arg(kMaxRetries).arg(delay / 1000));
+        logRepeated(QStringLiteral("Connection %1: %2 (retry %3/%4 in %5 s)").arg(idx + 1).arg(err).arg(s->retries).arg(kMaxRetries).arg(delay / 1000),
+                    nowMs);
         return;
     }
     if (activeCount() > 0) { // other connections still work: keep trying slowly
         s->retries = 0;
-        s->retryAt = nowMs + 30000;
-        log(QStringLiteral("Connection %1: %2 (will retry in 30 s)").arg(idx + 1).arg(err));
+        s->retryAt = nowMs + qMax(30000LL, s->retryAfterSec * 1000LL);
+        logRepeated(QStringLiteral("Connection %1: %2 (will retry in %3 s)").arg(idx + 1).arg(err).arg((s->retryAt - nowMs) / 1000), nowMs);
         return;
     }
     fail(err);
@@ -629,8 +662,35 @@ void HttpTask::tick(qint64 nowMs)
 {
     if (m_dead)
         return;
+    if (nowMs - m_lastRepeatCheck >= 5000) {
+        m_lastRepeatCheck = nowMs;
+        reportRepeats(nowMs, false);
+    }
     int active = activeCount();
-    const int maxConn = m_resumable ? m_p.maxConnections : 1;
+    int maxConn = m_resumable ? m_p.maxConnections : 1;
+    if (m_serverCap > 0) {
+        if (nowMs >= m_capProbeAt) { // quiet for a while: see whether the server takes one more
+            ++m_serverCap;
+            m_probing = true;
+            m_capProbeAt = nowMs + m_probeInterval;
+            m_capChangedAt = nowMs;
+            if (m_serverCap >= m_p.maxConnections) {
+                m_serverCap = 0;
+                m_probing = false;
+                m_probeInterval = 0;
+                if (m_capLogged > 0)
+                    log(QStringLiteral("The server accepts all connections again"));
+                m_capLogged = 0;
+            }
+        }
+        // Logged once it settles (while connections are refused one by one it drops quickly).
+        if (m_serverCap > 0 && m_serverCap != m_capLogged && nowMs - m_capChangedAt >= 2000) {
+            log(QStringLiteral("The server turns away extra connections (HTTP %1); using %2").arg(m_capCode).arg(m_serverCap));
+            m_capLogged = m_serverCap;
+        }
+        if (m_serverCap > 0)
+            maxConn = qMin(maxConn, m_serverCap);
+    }
 
     // 1) (re)start idle unfinished segments: resumed ones and retries whose time has come
     for (auto& up : m_segs) {
@@ -645,8 +705,12 @@ void HttpTask::tick(qint64 nowMs)
         ++active;
     }
 
-    // 2) dynamic segmentation: split the largest remaining range in half
+    // 2) dynamic segmentation: split the largest remaining range in half -- but only when no part is
+    //    waiting for a connection (a retry whose time hasn't come): that part gets the next free slot.
+    //    Otherwise each failed connection would add a segment, and they pile up by the thousand.
     if (!m_metaKnown || !m_resumable)
+        return;
+    if (std::any_of(m_segs.begin(), m_segs.end(), [](const auto& s) { return !s->h && !s->complete(); }))
         return;
     while (active < maxConn) {
         Segment* best = nullptr;
@@ -694,6 +758,7 @@ TaskStats HttpTask::stats(double dtSec)
 
 void HttpTask::saveResumeDataDurably()
 {
+    compactSegments();
     const QByteArray rd = resumeData();
     CurlWorker* w = m_w;
     const qint64 id = m_p.id;
@@ -759,16 +824,75 @@ bool HttpTask::restore(const QByteArray& data)
         return false;
 
     // Merge adjacent completed segments so the list doesn't grow forever.
-    std::sort(segs.begin(), segs.end(), [](const auto& a, const auto& b) { return a->begin < b->begin; });
+    mergeFinished(segs);
+    m_segs = std::move(segs);
+    return true;
+}
+
+void HttpTask::mergeFinished(std::vector<std::unique_ptr<Segment>>& segs)
+{
+    // Moving the unique_ptrs keeps every Segment where it is: curl handles point at them.
+    std::stable_sort(segs.begin(), segs.end(), [](const auto& a, const auto& b) { return a->begin < b->begin; });
+    std::vector<std::unique_ptr<Segment>> out;
+    out.reserve(segs.size());
     for (auto& s : segs) {
-        if (!m_segs.empty() && m_segs.back()->complete() && s->complete() && m_segs.back()->end + 1 == s->begin) {
-            m_segs.back()->end = s->end;
-            m_segs.back()->done = m_segs.back()->end - m_segs.back()->begin + 1;
+        Segment* last = out.empty() ? nullptr : out.back().get();
+        if (last && !last->h && !s->h && last->complete() && s->complete() && last->end + 1 == s->begin) {
+            last->end = s->end;
+            last->done = last->end - last->begin + 1;
         } else {
-            m_segs.push_back(std::move(s));
+            out.push_back(std::move(s));
         }
     }
-    return true;
+    segs = std::move(out);
+}
+
+void HttpTask::compactSegments()
+{
+    if (m_segs.size() > 1)
+        mergeFinished(m_segs);
+}
+
+// ------------------------------------------------------------------ repeated errors
+
+void HttpTask::logRepeated(const QString& line, qint64 nowMs)
+{
+    static const QRegularExpression digits(QStringLiteral("\\d+"));
+    QString key = line;
+    key.replace(digits, QStringLiteral("#")); // "Connection 7 ... retry 2/5" is the same error as "Connection 9 ... retry 4/5"
+    Repeat& r = m_repeats[key];
+    if (r.since > 0 && nowMs - r.since < kRepeatWindowMs) {
+        ++r.suppressed;
+        r.latest = line;
+        return;
+    }
+    if (r.suppressed > 0) // the window passed before the periodic report got to it
+        logRepeatSummary(r, nowMs);
+    r.since = nowMs;
+    r.suppressed = 0;
+    log(line);
+}
+
+void HttpTask::reportRepeats(qint64 nowMs, bool all)
+{
+    for (auto it = m_repeats.begin(); it != m_repeats.end();) {
+        Repeat& r = it.value();
+        if (!all && nowMs - r.since < kRepeatWindowMs) {
+            ++it;
+            continue;
+        }
+        if (r.suppressed > 0)
+            logRepeatSummary(r, nowMs);
+        it = m_repeats.erase(it); // the next one is logged in full again
+    }
+}
+
+void HttpTask::logRepeatSummary(const Repeat& r, qint64 nowMs)
+{
+    log(QStringLiteral("The same error happened %1 more times in the last %2 s; latest: %3")
+            .arg(r.suppressed)
+            .arg((nowMs - r.since + 500) / 1000)
+            .arg(r.latest));
 }
 
 // Round-robin over the original address and the mirrors that still work.

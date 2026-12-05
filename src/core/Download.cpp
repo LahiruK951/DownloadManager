@@ -4,6 +4,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTime>
+#include <QTimer>
+#include <algorithm>
+#include <cmath>
 
 #include "core/AppLog.h"
 #include "core/FileNamer.h"
@@ -55,20 +58,56 @@ QVariantList Download::segments() const
         out.append(QVariant(QVariantList{0.0, 1.0}));
         return out;
     }
-    if (rec.total <= 0)
-        return out;
-    const double t = double(rec.total);
-    for (qsizetype i = 0; i + 2 < m_segs.size(); i += 3) {
-        const qint64 b = m_segs[i], d = m_segs[i + 2];
-        if (d > 0)
-            out.append(QVariant(QVariantList{double(b) / t, double(b + d) / t}));
-    }
+    for (qsizetype i = 0; i + 1 < m_runs.size(); i += 2)
+        out.append(QVariant(QVariantList{double(m_runs[i]) / kBarCells, double(m_runs[i + 1]) / kBarCells}));
     return out;
+}
+
+QList<int> Download::barRuns(const QList<qint64>& segs, qint64 total)
+{
+    QList<int> runs;
+    if (total <= 0)
+        return runs;
+    // Each written part as cells [from, to) on the bar, rounded outwards so tiny parts still show.
+    std::vector<std::pair<int, int>> cells;
+    cells.reserve(size_t(segs.size() / 3));
+    const double scale = double(kBarCells) / double(total);
+    for (qsizetype i = 0; i + 2 < segs.size(); i += 3) {
+        const qint64 b = segs[i], d = segs[i + 2];
+        if (d <= 0)
+            continue;
+        const int from = qBound(0, int(double(b) * scale), kBarCells);
+        const int to = qBound(from + 1, int(std::ceil(double(b + d) * scale)), kBarCells);
+        cells.emplace_back(from, to);
+    }
+    std::sort(cells.begin(), cells.end());
+    // Join touching runs; while there are too many, also bridge the smallest gaps.
+    for (int gap = 0;; gap = gap ? gap * 2 : 1) {
+        runs.clear();
+        for (const auto& [from, to] : cells) {
+            if (!runs.isEmpty() && from <= runs.last() + gap)
+                runs.last() = qMax(runs.last(), to);
+            else
+                runs << from << to;
+        }
+        if (runs.size() / 2 <= kMaxRuns)
+            return runs;
+    }
+}
+
+void Download::updateRuns()
+{
+    QList<int> runs = barRuns(m_segs, rec.total);
+    if (runs != m_runs) {
+        m_runs = std::move(runs);
+        emit segmentsChanged();
+    }
 }
 
 void Download::setState(State s, const QString& error)
 {
     const bool changedState = rec.state != s;
+    const bool completedChanged = changedState && (s == Completed || rec.state == Completed);
     rec.state = s;
     if (s == Error)
         rec.lastError = error;
@@ -77,6 +116,8 @@ void Download::setState(State s, const QString& error)
     if (!running())
         clearLive();
     emit changed();
+    if (completedChanged)
+        emit segmentsChanged(); // a finished download shows a full bar
     if (changedState)
         emit stateChanged();
 }
@@ -138,6 +179,7 @@ void Download::applyStats(const TaskStats& st)
     m_speed = st.speed;
     m_connections = st.connections;
     m_segs = st.segments;
+    updateRuns();
     if (rec.state == Starting && st.received > 0) {
         rec.state = Downloading;
         emit stateChanged();
@@ -154,6 +196,7 @@ void Download::setSegmentsFromResumeData()
         if (a.size() == 3)
             m_segs << a[0].toInteger() << a[1].toInteger() << a[2].toInteger();
     }
+    updateRuns();
 }
 
 void Download::clearLive()
@@ -162,11 +205,28 @@ void Download::clearLive()
     m_connections = 0;
 }
 
+QObject* Download::logModel()
+{
+    if (!m_logModel)
+        m_logModel = new LogModel(m_log, this);
+    return m_logModel;
+}
+
 void Download::addLog(const QString& line)
 {
-    m_log.append(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  ") + line);
+    const QString stamped = QTime::currentTime().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  ") + line;
+    m_log.append(stamped);
     AppLog::write(QStringLiteral("#%1 %2").arg(rec.id).arg(line)); // the app-wide log (Report a problem)
-    if (m_log.size() > 500)
+    if (m_log.size() > kMaxLogLines)
         m_log.removeFirst();
-    emit logChanged();
+    if (m_logModel)
+        m_logModel->append(stamped, kMaxLogLines);
+    // The log view rebuilds its list on every change: a burst of lines is one change.
+    if (!m_logPending) {
+        m_logPending = true;
+        QTimer::singleShot(250, this, [this] {
+            m_logPending = false;
+            emit logChanged();
+        });
+    }
 }

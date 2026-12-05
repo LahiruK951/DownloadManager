@@ -3,7 +3,9 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QMutex>
+#include <QPair>
 #include <QThread>
 #include <algorithm>
 #include <atomic>
@@ -50,6 +52,11 @@ public:
             m_bucket -= double(n);
     }
     qint64 nowMs() const { return m_clock.elapsed(); }
+    // Progress and log lines for the UI thread. They are collected and handed over in one go
+    // (the latest stats per download, the log lines in order), so a busy or stalled UI thread
+    // never faces an ever-growing queue of events from here.
+    void queueStats(const TaskStats& st);
+    void queueLog(qint64 id, const QString& line);
 
 signals:
     void meta(qint64 id, const QString& fileName, const QString& filePath, qint64 total, bool resumable);
@@ -64,6 +71,14 @@ protected:
     void run() override;
 
 private:
+    Q_INVOKABLE void deliver(); // UI thread
+    void scheduleDeliveryLocked();
+    QMutex m_outMx;
+    QHash<qint64, TaskStats> m_outStats;
+    QList<QPair<qint64, QString>> m_outLog;
+    qint64 m_outDropped = 0;
+    bool m_outPosted = false;
+
     void post(std::function<void()> fn);
     void unpauseSome();
 

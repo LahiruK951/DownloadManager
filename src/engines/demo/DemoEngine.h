@@ -39,6 +39,7 @@ private:
         bool waiting = false; // pick=1 until chooseFiles()
         bool exempt = false;  // ignores traffic rules: the exempt pool's limit
         int ticks = 0;
+        int logsPerTick = 0;  // logs=N: N log lines every tick (soak tests of the UI)
     };
     void tick();
     static QByteArray resume(const Task& t);

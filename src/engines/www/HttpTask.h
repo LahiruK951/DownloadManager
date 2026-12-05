@@ -2,6 +2,7 @@
 #include <curl/curl.h>
 
 #include <QByteArray>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QString>
@@ -31,6 +32,7 @@ struct Segment {
     bool browserCheck = false; // the reply is a Cloudflare "are you a browser" challenge
     bool linkFailure = false;  // resuming: the link answered without the requested part
     bool webPage = false;      // ... and sent a web page instead
+    int retryAfterSec = 0;     // the server's Retry-After (seconds), 0 = none
     QString usedUrl;           // the address this connection asked
     QString fatal;
 
@@ -81,6 +83,11 @@ public:
             m_bucket = cap;
     }
     std::vector<std::unique_ptr<Segment>>& segments() { return m_segs; }
+    // Joins neighbouring finished segments that no connection uses, so a long download with many
+    // reconnects doesn't pile up segments (resume data, UI). Sorts the list by offset.
+    void compactSegments();
+    // Connections the server accepts for now (it turned more away with 503/429); 0 = no limit seen.
+    int serverConnectionCap() const { return m_serverCap; }
 
     static size_t writeCb(char* ptr, size_t size, size_t nmemb, void* userdata);
     static size_t headerCb(char* ptr, size_t size, size_t nmemb, void* userdata);
@@ -100,6 +107,11 @@ private:
     void complete();
     void fail(const QString& error);
     void log(const QString& line);
+    // The same error over and over (a busy server, a flaky network): the first one is logged, the
+    // rest within a minute only as a count.
+    void logRepeated(const QString& line, qint64 nowMs);
+    void reportRepeats(qint64 nowMs, bool all);
+    static void mergeFinished(std::vector<std::unique_ptr<Segment>>& segs);
 
     CurlWorker* m_w;
     TaskParams m_p;
@@ -128,6 +140,26 @@ private:
     bool m_dead = false;
     bool m_dirty = false;
     int m_restarts = 0;
+
+    // A server that limits connections answers the extra ones with 503/429. Opening new ones (and
+    // splitting the file further) for each refusal floods the server, the log and the UI, so the
+    // download stays at what the server accepts and tries one more now and then.
+    int m_serverCap = 0;
+    bool m_probing = false;     // the cap was raised to see whether the server takes one more
+    qint64 m_capProbeAt = 0;
+    qint64 m_probeInterval = 0;
+    int m_capLogged = 0;        // the cap last written to the log (it is logged once it settles)
+    qint64 m_capChangedAt = 0;
+    int m_capCode = 0;          // the status the server refused with
+
+    struct Repeat {
+        qint64 since = 0;   // when it was last logged in full; 0 = not within the window
+        int suppressed = 0; // occurrences since then that were only counted
+        QString latest;
+    };
+    QHash<QString, Repeat> m_repeats;
+    void logRepeatSummary(const Repeat& r, qint64 nowMs);
+    qint64 m_lastRepeatCheck = 0;
 
     qint64 m_tickBytes = 0;
     qint64 m_limit = 0;

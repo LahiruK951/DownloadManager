@@ -23,6 +23,11 @@ A second launch forwards its arguments to the running instance.
 Manual testing: `python scripts\range_server.py <dir> --rate-kbps 256` serves files with Range support,
 throttled per connection.
 
+Soak testing: `python scripts\busy_server.py --size-gb 20 --max-conn 3 --busy-delay-ms 200` imitates a file
+host that turns extra connections away with 503. `python scripts\soak.py --exe build\sandbox\FluxDM.exe
+--url http://127.0.0.1:8790/big.zip --out <dir> --minutes 40 --tab 2` runs FluxDM offscreen in a throw-away
+profile and writes memory, handles, CPU, UI response time and log rate to a CSV every 30 s.
+
 ## Install on another PC
 
 Copy `dist\FluxDM-<version>-setup.exe` to the other PC and run it. No administrator rights are needed
@@ -63,7 +68,9 @@ Download modules (FDM's plugin layout):
   errors for dead links (web page instead of the file, expired signed links), a fresh link from the
   original address when a saved (redirected) link has expired, "Change address…" that keeps the part
   already downloaded (same-size check), mirrors, POST (form) downloads, trust-per-server for untrusted certificates, Metalink (`.meta4`/`.metalink`: mirrors +
-  checksum), IPv4/IPv6 choice, own user agent.
+  checksum), IPv4/IPv6 choice, own user agent. A server that turns extra connections away (HTTP 503/429)
+  gets only as many as it accepts (one more is tried now and then, honouring Retry-After) instead of a new
+  connection for every refusal; the same error over and over is logged once and then counted.
 - **downloadsbt** – BitTorrent (libtorrent 2.1): magnets, local/web `.torrent`, choose files before
   downloading, Peers/Trackers tabs, download in order, seeding to a share ratio, upload limit, DHT/LSD/UPnP,
   opt-in magnet/.torrent association, watch folder for `.torrent` files, listening port, "Create torrent
