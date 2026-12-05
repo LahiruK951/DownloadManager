@@ -159,10 +159,21 @@ void SiteEngine::start(const TaskParams& params)
     // siteTool: program, then any prefix arguments (tests run a script through Python).
     QStringList cmd = params.siteTool;
     const QString program = cmd.takeFirst();
-    const QStringList args = cmd + arguments(params, m_maxConn, params.speedLimit > 0 ? params.speedLimit : m_limit);
+    // The task's pool (traffic mode, or the selected mode when it ignores rules), fixed for this run.
+    const qint64 poolLimit = params.exempt ? m_exLimit : m_limit;
+    const QStringList args = cmd + arguments(params, params.exempt ? m_exMaxConn : m_maxConn, params.speedLimit > 0 ? params.speedLimit : poolLimit);
     emit log(id, tr("Asking yt-dlp for %1").arg(params.url));
     m_tasks.emplace(id, std::move(t));
     proc->start(program, args);
+}
+
+void SiteEngine::setTaskExempt(qint64 id, bool exempt)
+{
+    auto it = m_tasks.find(id);
+    if (it == m_tasks.end() || it->second->p.exempt == exempt)
+        return;
+    it->second->p.exempt = exempt;
+    emit log(id, tr("yt-dlp keeps its speed and connections until it starts again: the new traffic mode applies after a pause and resume"));
 }
 
 void SiteEngine::onOutput(Task& t, const QByteArray& chunk)

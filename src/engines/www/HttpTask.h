@@ -64,6 +64,9 @@ public:
     // disk yet, and a slow disk doesn't stall the other downloads.
     void saveResumeDataDurably();
     void setMaxConnections(int n) { m_p.maxConnections = n < 1 ? 1 : n; }
+    // In the pool of downloads ignoring traffic rules (the worker's exempt speed limit applies).
+    bool exempt() const { return m_p.exempt; }
+    void setExempt(bool on) { m_p.exempt = on; }
     // Per-download speed cap (token bucket refilled by the worker loop).
     void setSpeedLimit(qint64 bps) { m_limit = bps < 0 ? 0 : bps; m_bucket = 0; }
     bool taskThrottled() const { return m_limit > 0 && m_bucket <= 0; }

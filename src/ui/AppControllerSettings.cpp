@@ -81,9 +81,22 @@ void AppController::setSearch(const QString& s)
     emit searchChanged();
 }
 
-int AppController::trafficMode() const { return m_mgr->trafficMode(); }
+int AppController::trafficMode() const { return m_mgr->manualTrafficMode(); }
 void AppController::setTrafficMode(int m) { m_mgr->setTrafficMode(m); }
+int AppController::activeTrafficMode() const { return m_mgr->trafficMode(); }
 bool AppController::trafficScheduled() const { return m_mgr->trafficModeScheduled(); }
+
+QString AppController::trafficRuleText() const
+{
+    const TrafficRule* r = m_mgr->activeTrafficRule();
+    if (!r)
+        return {};
+    const QString names[] = {tr("Snail"), tr("Medium"), tr("High")};
+    const QString mode = names[qBound(0, r->mode, 2)];
+    if (r->window.fromMin == r->window.toMin)
+        return tr("%1 all day").arg(mode);
+    return tr("%1 until %2").arg(mode, ScheduleWindow::hhmm(r->window.toMin));
+}
 
 void AppController::setWhenDone(int a)
 {
@@ -342,6 +355,35 @@ void AppController::chooseFiles(qint64 id, const QVariantList& wantedIndexes)
 }
 
 void AppController::setSequential(qint64 id, bool on) { m_mgr->setSequential(byId(id), on); }
+
+void AppController::setIgnoreTrafficRules(qint64 id, bool on)
+{
+    if (Download* d = byId(id))
+        m_mgr->setIgnoreTrafficRules({d}, on);
+}
+
+void AppController::setIgnoreTrafficRulesSelected(bool on)
+{
+    QList<Download*> ds;
+    for (qint64 id : m_sel)
+        if (Download* d = byId(id); d && !d->completed())
+            ds << d;
+    m_mgr->setIgnoreTrafficRules(ds, on);
+}
+
+bool AppController::selectionIgnoresTrafficRules() const
+{
+    bool any = false;
+    for (qint64 id : m_sel) {
+        const Download* d = byId(id);
+        if (!d || d->completed())
+            continue;
+        if (!d->ignoreTrafficRules())
+            return false;
+        any = true;
+    }
+    return any;
+}
 QVariantMap AppController::torrentDetails(qint64 id) const { return m_mgr->details(byId(id)); }
 
 QString AppController::updateUrl() const

@@ -44,7 +44,7 @@ void CurlWorker::startTask(const TaskParams& params)
             m_tasks.erase(it);
         }
         TaskParams p = params;
-        p.maxConnections = std::min(p.maxConnections, connectionCap());
+        p.maxConnections = std::min(p.maxConnections, connectionCap(p.exempt));
         auto t = std::make_unique<HttpTask>(this, p);
         HttpTask* raw = t.get();
         m_tasks.emplace(p.id, std::move(t));
@@ -89,7 +89,30 @@ void CurlWorker::setMaxConnections(int perDownload)
     post([this, perDownload] {
         m_maxConn = std::max(1, perDownload);
         for (auto& [id, t] : m_tasks)
-            t->setMaxConnections(connectionCap());
+            t->setMaxConnections(connectionCap(t->exempt()));
+    });
+}
+
+void CurlWorker::setExemptLimits(qint64 bytesPerSec, int perDownload)
+{
+    post([this, bytesPerSec, perDownload] {
+        m_exLimit = std::max<qint64>(0, bytesPerSec);
+        m_exBucket = 0;
+        m_exMaxConn = std::max(1, perDownload);
+        for (auto& [id, t] : m_tasks)
+            t->setMaxConnections(connectionCap(t->exempt()));
+    });
+}
+
+void CurlWorker::setTaskExempt(qint64 id, bool exempt)
+{
+    post([this, id, exempt] {
+        auto it = m_tasks.find(id);
+        if (it == m_tasks.end() || it->second->exempt() == exempt)
+            return;
+        it->second->setExempt(exempt);
+        // Like a mode change: a lower cap applies as connections finish, a higher one opens more.
+        it->second->setMaxConnections(connectionCap(exempt));
     });
 }
 
@@ -100,7 +123,7 @@ void CurlWorker::setMaxConnectionsPerServer(int n)
         // curl queues extra transfers to the same host until a connection frees up.
         curl_multi_setopt(m_multi, CURLMOPT_MAX_HOST_CONNECTIONS, long(m_perServer));
         for (auto& [id, t] : m_tasks)
-            t->setMaxConnections(connectionCap());
+            t->setMaxConnections(connectionCap(t->exempt()));
     });
 }
 
@@ -118,16 +141,16 @@ void CurlWorker::unpauseSome()
 {
     std::vector<Segment*> paused;
     for (auto& [id, t] : m_tasks) {
-        if (t->taskThrottled())
-            continue; // this download is over its own cap; its turn comes after the next refill
+        if (t->taskThrottled() || throttled(t->exempt()))
+            continue; // over its own cap or its pool's; its turn comes after the next refill
         for (auto& s : t->segments())
             if (s->h && s->paused)
                 paused.push_back(s.get());
     }
     const size_t n = paused.size();
-    for (size_t i = 0; i < n && !throttled(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         Segment* s = paused[(m_rr + i) % n]; // round-robin for fairness
-        if (s->task->taskThrottled())
+        if (s->task->taskThrottled() || throttled(s->task->exempt()))
             continue;
         s->paused = false;
         curl_easy_pause(s->h, CURLPAUSE_CONT);
@@ -155,13 +178,9 @@ void CurlWorker::run()
         const qint64 now = nowMs();
         for (auto& [id, t] : m_tasks)
             t->refillBucket(now - lastRefill);
-        if (m_limit > 0) {
-            m_bucket += double(m_limit) * double(now - lastRefill) / 1000.0;
-            m_bucket = std::min(m_bucket, std::max(double(m_limit) / 4.0, 16384.0));
-            unpauseSome();
-        } else {
-            unpauseSome(); // releases anything paused before the limit was lifted
-        }
+        refill(m_bucket, m_limit, now - lastRefill);
+        refill(m_exBucket, m_exLimit, now - lastRefill);
+        unpauseSome(); // also releases anything paused before a limit was lifted
         lastRefill = now;
 
         int running = 0;
@@ -199,7 +218,7 @@ void CurlWorker::run()
         for (auto it = m_tasks.begin(); it != m_tasks.end();)
             it = it->second->isDead() ? m_tasks.erase(it) : std::next(it);
 
-        const bool limited = m_limit > 0 || std::any_of(m_tasks.begin(), m_tasks.end(), [](const auto& kv) { return kv.second->hasSpeedLimit(); });
+        const bool limited = m_limit > 0 || m_exLimit > 0 || std::any_of(m_tasks.begin(), m_tasks.end(), [](const auto& kv) { return kv.second->hasSpeedLimit(); });
         curl_multi_poll(m_multi, nullptr, 0, limited ? 20 : 100, nullptr);
     }
 

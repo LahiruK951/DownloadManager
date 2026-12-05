@@ -34,6 +34,8 @@ public:
     void setSpeedLimit(qint64 bytesPerSec) override { m_limit = bytesPerSec; }
     void setMaxConnections(int perDownload) override { m_maxConn = qBound(1, perDownload, 8); }
     void setTaskSpeedLimit(qint64 id, qint64 bytesPerSec) override;
+    void setExemptLimits(qint64 speed, int maxConnections, qint64) override { m_exLimit = speed; m_exMaxConn = qBound(1, maxConnections, 8); }
+    void setTaskExempt(qint64 id, bool exempt) override;
     QHash<qint64, QByteArray> shutdown() override;
 
 private:
@@ -85,5 +87,7 @@ private:
     QTimer m_timer;
     qint64 m_limit = 0;
     int m_maxConn = 6;
+    qint64 m_exLimit = 0; // the pool of downloads ignoring traffic rules
+    int m_exMaxConn = 6;
     int m_tick = 0;
 };

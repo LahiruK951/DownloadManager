@@ -519,6 +519,26 @@
         <source>None of these downloads is finished yet.</source>
         <translation>Ninguna de estas descargas ha terminado todavía.</translation>
     </message>
+    <message>
+        <source>Snail</source>
+        <translation>Caracol</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Media</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>Alta</translation>
+    </message>
+    <message>
+        <source>%1 all day</source>
+        <translation>%1 todo el día</translation>
+    </message>
+    <message>
+        <source>%1 until %2</source>
+        <translation>%1 hasta las %2</translation>
+    </message>
 </context>
 <context>
     <name>BottomPanel</name>
@@ -709,6 +729,30 @@
     <message>
         <source>Verify</source>
         <translation>Verificar</translation>
+    </message>
+    <message>
+        <source>Traffic rules</source>
+        <translation>Reglas de tráfico</translation>
+    </message>
+    <message>
+        <source>Snail</source>
+        <translation>Caracol</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Media</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>Alta</translation>
+    </message>
+    <message>
+        <source>Ignored: uses %1, the mode you picked</source>
+        <translation>Ignoradas: usa %1, el modo que elegiste</translation>
+    </message>
+    <message>
+        <source>Ignored (no effect now: no rule sets a different mode)</source>
+        <translation>Ignoradas (sin efecto ahora: ninguna regla fija otro modo)</translation>
     </message>
 </context>
 <context>
@@ -1440,6 +1484,14 @@
         <source>Waiting: a download with higher priority goes first</source>
         <translation>En espera: primero va una descarga de mayor prioridad</translation>
     </message>
+    <message>
+        <source>Ignores traffic rules: uses the selected traffic mode while a rule sets another</source>
+        <translation>Ignora las reglas de tráfico: usa el modo de tráfico elegido mientras una regla fije otro</translation>
+    </message>
+    <message>
+        <source>Follows traffic rules again</source>
+        <translation>Vuelve a seguir las reglas de tráfico</translation>
+    </message>
 </context>
 <context>
     <name>DownloadRow</name>
@@ -1754,6 +1806,14 @@
     <message>
         <source>low priority</source>
         <translation>prioridad baja</translation>
+    </message>
+    <message>
+        <source>ignores traffic rules</source>
+        <translation>ignora las reglas de tráfico</translation>
+    </message>
+    <message>
+        <source>Ignore traffic rules</source>
+        <translation>Ignorar reglas de tráfico</translation>
     </message>
 </context>
 <context>
@@ -3047,10 +3107,6 @@
         <translation>Añadir regla</translation>
     </message>
     <message>
-        <source>The first matching rule wins. Picking a mode by hand in the status bar overrides the active rule until its time window ends. A clock icon in the status bar shows when a rule is in control.</source>
-        <translation>Gana la primera regla que coincide. Elegir un modo a mano en la barra de estado anula la regla activa hasta que termine su horario. Un icono de reloj en la barra de estado indica cuándo manda una regla.</translation>
-    </message>
-    <message>
         <source>Sharing</source>
         <translation>Compartir</translation>
     </message>
@@ -3222,6 +3278,10 @@
         <source>Traffic</source>
         <translation>Tráfico</translation>
     </message>
+    <message>
+        <source>Rules take priority: while a rule covers the current time, it sets the traffic mode (if several match, the first one wins). The mode you pick in the status bar applies whenever no rule does. To give one download the mode you picked during a rule, use Ignore traffic rules in its menu.</source>
+        <translation>Las reglas tienen prioridad: mientras una regla cubre la hora actual, fija el modo de tráfico (si coinciden varias, gana la primera). El modo que eliges en la barra de estado se aplica cuando ninguna regla lo hace. Para dar a una descarga el modo que elegiste durante una regla, usa Ignorar reglas de tráfico en su menú.</translation>
+    </message>
 </context>
 <context>
     <name>SettingsRemote</name>
@@ -3292,6 +3352,10 @@
         <source>yt-dlp stopped with code %1</source>
         <translation>yt-dlp se detuvo con el código %1</translation>
     </message>
+    <message>
+        <source>yt-dlp keeps its speed and connections until it starts again: the new traffic mode applies after a pause and resume</source>
+        <translation>yt-dlp mantiene su velocidad y sus conexiones hasta que vuelve a empezar: el nuevo modo de tráfico se aplica tras pausar y reanudar</translation>
+    </message>
 </context>
 <context>
     <name>SpeedLimitDialog</name>
@@ -3351,10 +3415,6 @@
         <translation>al terminar</translation>
     </message>
     <message>
-        <source>Traffic mode is set by your schedule. Pick a mode to override it until the scheduled period ends.</source>
-        <translation>El modo de tráfico lo fija tu horario. Elige un modo para anularlo hasta que termine el periodo programado.</translation>
-    </message>
-    <message>
         <source>Traffic mode</source>
         <translation>Modo de tráfico</translation>
     </message>
@@ -3373,6 +3433,10 @@
     <message>
         <source>Speed graph and traffic totals</source>
         <translation>Gráfico de velocidad y totales de tráfico</translation>
+    </message>
+    <message>
+        <source>A traffic rule sets the mode right now. The mode you pick here applies whenever no rule covers the current time. To speed up one download, use Ignore traffic rules in its menu.</source>
+        <translation>Una regla de tráfico fija el modo ahora mismo. El modo que eliges aquí se aplica cuando ninguna regla cubre la hora actual. Para acelerar una descarga, usa Ignorar reglas de tráfico en su menú.</translation>
     </message>
 </context>
 <context>

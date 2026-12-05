@@ -26,4 +26,14 @@ inline Limits defaults(int mode) {
     default: return {6, 16, 0};
     }
 }
+
+// One download's part of a pool's speed limit shared equally by `tasksInPool` downloads, combined
+// with the download's own cap. Bytes/s; 0 = unlimited. (BitTorrent splits limits this way while
+// some torrents ignore traffic rules: libtorrent's session-wide limit can't leave one out.)
+inline qint64 poolShare(qint64 poolLimit, int tasksInPool, qint64 ownCap) {
+    if (poolLimit <= 0)
+        return ownCap > 0 ? ownCap : 0;
+    const qint64 share = qMax<qint64>(1024, poolLimit / qMax(1, tasksInPool));
+    return ownCap > 0 ? qMin(ownCap, share) : share;
+}
 } // namespace TrafficMode

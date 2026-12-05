@@ -53,7 +53,11 @@ void DownloadManager::schedule()
     if (m_shuttingDown)
         return;
     const QDateTime now = QDateTime::currentDateTime();
-    const int maxDownloads = limits(m_effectiveMode).maxDownloads;
+    // Two groups while a rule sets a mode other than the selected one: normal downloads (0) follow
+    // the rule's limits, those marked "Ignore traffic rules" (1) the selected mode's. Each group has
+    // its own download slots and priority tiers. Otherwise everything is in group 0.
+    const int maxDownloads[2] = {limits(m_effectiveMode).maxDownloads, limits(m_manualMode).maxDownloads};
+    auto group = [this](const Download* d) { return exemptNow(d) ? 1 : 0; };
 
     // Scheduled downloads whose window closed go back to waiting.
     for (Download* d : m_list)
@@ -71,46 +75,50 @@ void DownloadManager::schedule()
         return d->running() || (d->queued() && d->inScheduleWindow(now) && !d->moving())
             || (d->failed() && d->autoRetryAt.isValid());
     };
-    int top = -1;
+    int top[2] = {-1, -1};
     for (Download* d : m_list)
         if (active(d))
-            top = qMax(top, d->priority());
+            top[group(d)] = qMax(top[group(d)], d->priority());
     for (Download* d : m_list)
-        if (d->running() && d->priority() < top) {
+        if (d->running() && d->priority() < top[group(d)]) {
             stopDownload(d);
             d->setState(Download::Queued);
             d->addLog(tr("Waiting: a download with higher priority goes first"));
             persist(d);
         }
 
-    int running = int(std::count_if(m_list.begin(), m_list.end(), [](Download* d) { return d->running(); }));
+    int running[2] = {0, 0};
+    for (Download* d : m_list)
+        if (d->running())
+            ++running[group(d)];
 
     // Too many running after switching to a lower mode: send the newest back to the queue.
     for (Download* d : m_list) {
-        if (running <= maxDownloads)
-            break;
-        if (d->running()) {
+        const int g = group(d);
+        if (d->running() && running[g] > maxDownloads[g]) {
             stopDownload(d);
             d->setState(Download::Queued);
             persist(d);
-            --running;
+            --running[g];
         }
     }
 
     QList<Download*> queue;
     for (Download* d : m_list) {
-        d->setPriorityHold(d->queued() && d->priority() < top);
-        if (d->queued() && d->inScheduleWindow(now) && !d->moving() && d->priority() >= top)
+        const int g = group(d);
+        d->setPriorityHold(d->queued() && d->priority() < top[g]);
+        if (d->queued() && d->inScheduleWindow(now) && !d->moving() && d->priority() >= top[g])
             queue.append(d);
     }
     std::stable_sort(queue.begin(), queue.end(), [](Download* a, Download* b) {
         return a->queueOrder() < b->queueOrder(); // the user's order (first come, first served by default)
     });
     for (Download* d : queue) {
-        if (running >= maxDownloads)
-            break;
+        const int g = group(d);
+        if (running[g] >= maxDownloads[g])
+            continue; // this group is full; the other may still have a slot
         if (startDownload(d))
-            ++running;
+            ++running[g];
     }
     for (Download* d : m_list)
         if (d->queued() && d->scheduled())
@@ -186,7 +194,8 @@ bool DownloadManager::startDownload(Download* d)
         p.resumeData = withNewAddress(p.resumeData);
         d->newAddress = false; // from here the engine keeps "verifyAddress" until it is confirmed
     }
-    p.maxConnections = limits(m_effectiveMode).maxConnections;
+    p.exempt = exemptNow(d);
+    p.maxConnections = limits(p.exempt ? m_manualMode : m_effectiveMode).maxConnections;
     p.speedLimit = qint64(d->rec.speedLimitKBps) * 1024;
     d->setState(Download::Starting);
     d->addLog(tr("Starting"));
@@ -319,6 +328,26 @@ void DownloadManager::setSpeedLimit(Download* d, int kbps)
         e->setTaskSpeedLimit(d->id(), qint64(d->rec.speedLimitKBps) * 1024);
 }
 
+void DownloadManager::setIgnoreTrafficRules(const QList<Download*>& ds, bool on)
+{
+    bool any = false;
+    for (Download* d : ds) {
+        if (!d || d->rec.ignoreTrafficRules == on)
+            continue;
+        d->rec.ignoreTrafficRules = on;
+        d->addLog(on ? tr("Ignores traffic rules: uses the selected traffic mode while a rule sets another")
+                     : tr("Follows traffic rules again"));
+        d->notify();
+        persist(d);
+        if (d->running() || d->seeding())
+            if (DownloadEngine* e = engineByUid(d->rec.moduleUid))
+                e->setTaskExempt(d->id(), exemptNow(d));
+        any = true;
+    }
+    if (any)
+        schedule(); // the download may now have a slot in the other group, or have to wait
+}
+
 void DownloadManager::setFileWanted(Download* d, int index, bool wanted)
 {
     if (!d)
@@ -367,7 +396,7 @@ void DownloadManager::setLimits(int mode, const TrafficMode::Limits& l)
     m_db->setSetting(p + QStringLiteral("_MaxDownloads"), l.maxDownloads);
     m_db->setSetting(p + QStringLiteral("_MaxConnections"), l.maxConnections);
     m_db->setSetting(p + QStringLiteral("_MaxDownloadSpeed"), l.speedLimitKBps);
-    if (mode == m_effectiveMode) {
+    if (mode == m_effectiveMode || mode == m_manualMode) { // the selection: limits of marked downloads
         applyLimits();
         schedule();
     }
@@ -378,10 +407,7 @@ void DownloadManager::setTrafficMode(int mode)
     mode = qBound(0, mode, 2);
     m_manualMode = mode;
     m_db->setSetting(QStringLiteral("TumMode"), mode);
-    // Clicking a mode while a schedule rule is active overrides that rule until its window ends.
-    if (m_activeRule >= 0)
-        m_overriddenRule = m_activeRule;
-    evaluateTrafficRules();
+    evaluateTrafficRules(); // a rule in effect keeps deciding; the selection applies when none does
 }
 
 void DownloadManager::setTrafficRules(const QList<TrafficRule>& rules)
@@ -391,12 +417,13 @@ void DownloadManager::setTrafficRules(const QList<TrafficRule>& rules)
     for (const TrafficRule& r : rules)
         arr.append(QJsonObject::fromVariantMap(r.toMap()));
     m_db->setSetting(QStringLiteral("TumSchedule"), QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
-    m_activeRule = m_overriddenRule = -1;
+    m_activeRule = -1;
     evaluateTrafficRules();
 }
 
 void DownloadManager::evaluateTrafficRules()
 {
+    // Rules take priority: the first enabled rule covering the current time decides the mode.
     const QDateTime now = QDateTime::currentDateTime();
     int active = -1;
     for (int i = 0; i < m_rules.size(); ++i)
@@ -404,16 +431,16 @@ void DownloadManager::evaluateTrafficRules()
             active = i;
             break;
         }
-    if (active != m_activeRule) {
-        m_activeRule = active;
-        if (m_overriddenRule != active)
-            m_overriddenRule = -1; // the overridden window ended
-    }
-    const int mode = trafficModeScheduled() ? m_rules[m_activeRule].mode : m_manualMode;
+    m_activeRule = active;
+    const int mode = active >= 0 ? m_rules[active].mode : m_manualMode;
     const bool modeChanged = mode != m_effectiveMode;
     m_effectiveMode = mode;
-    if (modeChanged) {
+    // Downloads marked "Ignore traffic rules" depend on the selection and on whether a rule sets
+    // another mode, so a change there re-applies limits too.
+    const bool poolChanged = exemptPoolActive() != m_appliedPool || (exemptPoolActive() && m_manualMode != m_appliedManual);
+    if (modeChanged || poolChanged) {
         applyLimits();
+        refreshExemptions();
         schedule();
     }
     emit trafficModeChanged();
@@ -422,20 +449,32 @@ void DownloadManager::evaluateTrafficRules()
 void DownloadManager::applyLimits()
 {
     const TrafficMode::Limits l = limits(m_effectiveMode);
+    const TrafficMode::Limits x = limits(m_manualMode); // the exempt pool: the selected mode
     for (DownloadEngine* e : m_engines) {
         e->setSpeedLimit(qint64(l.speedLimitKBps) * 1024);
         e->setMaxConnections(l.maxConnections);
         e->setMaxConnectionsPerServer(maxConnectionsPerServer());
         e->setUploadLimit(uploadLimitKBps() * 1024);
+        e->setExemptLimits(qint64(x.speedLimitKBps) * 1024, x.maxConnections, uploadLimitKBps(m_manualMode) * 1024);
         e->setSeedRatio(seedRatio());
     }
+    m_appliedManual = m_manualMode;
+    m_appliedPool = exemptPoolActive();
 }
 
-qint64 DownloadManager::uploadLimitKBps() const
+void DownloadManager::refreshExemptions()
+{
+    for (Download* d : m_list)
+        if (d->rec.ignoreTrafficRules && (d->running() || d->seeding()))
+            if (DownloadEngine* e = engineByUid(d->rec.moduleUid))
+                e->setTaskExempt(d->id(), exemptNow(d));
+}
+
+qint64 DownloadManager::uploadLimitKBps(int mode) const
 {
     // In snail (Low) mode uploads are throttled too, like FDM.
     const qint64 user = m_db->setting(QStringLiteral("MaxUploadSpeed"), 0).toLongLong();
-    if (m_effectiveMode == TrafficMode::Low) {
+    if (mode == TrafficMode::Low) {
         const qint64 lowCap = qMax<qint64>(16, limits(TrafficMode::Low).speedLimitKBps / 4);
         return user > 0 ? qMin(user, lowCap) : lowCap;
     }

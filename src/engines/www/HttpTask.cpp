@@ -313,7 +313,7 @@ size_t HttpTask::writeCb(char* ptr, size_t size, size_t nmemb, void* userdata)
             return 0; // abort; reason is in s->fatal
         s->validated = true;
     }
-    if (t->m_w->throttled() || t->taskThrottled()) {
+    if (t->m_w->throttled(t->exempt()) || t->taskThrottled()) {
         s->paused = true;
         return CURL_WRITEFUNC_PAUSE; // curl re-delivers this chunk after unpause
     }
@@ -334,7 +334,7 @@ size_t HttpTask::writeCb(char* ptr, size_t size, size_t nmemb, void* userdata)
     s->done += take;
     t->m_tickBytes += take;
     t->m_dirty = true;
-    t->m_w->consume(take);
+    t->m_w->consume(t->exempt(), take);
     if (t->m_limit > 0)
         t->m_bucket -= double(take);
     if (take < qint64(n)) { // range was shortened by a split: our part is done

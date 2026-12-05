@@ -397,7 +397,7 @@ Popup {
                         delegate: Rectangle {
                             id: modeCard
                             required property int index
-                            readonly property bool current: App.trafficMode === index
+                            readonly property bool current: App.activeTrafficMode === index
                             Layout.fillWidth: true
                             implicitHeight: modeCol.implicitHeight + 32
                             radius: Theme.radiusLarge
@@ -562,7 +562,7 @@ Popup {
                         wrapMode: Text.WordWrap
                         color: Theme.textDim
                         font.pixelSize: Theme.fontSmall
-                        text: qsTr("The first matching rule wins. Picking a mode by hand in the status bar overrides the active rule until its time window ends. A clock icon in the status bar shows when a rule is in control.")
+                        text: qsTr("Rules take priority: while a rule covers the current time, it sets the traffic mode (if several match, the first one wins). The mode you pick in the status bar applies whenever no rule does. To give one download the mode you picked during a rule, use Ignore traffic rules in its menu.")
                     }
                 }
 

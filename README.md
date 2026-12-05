@@ -76,7 +76,8 @@ Download modules (FDM's plugin layout):
   video + audio, merged with ffmpeg), stop/continue.
 
 App:
-- Traffic: modes Snail/Medium/High and rules that switch them by day and time; per-download schedules;
+- Traffic: modes Snail/Medium/High and rules that switch them by day and time ("Ignore traffic rules" per
+  download); per-download schedules;
   "when done" sleep/hibernate/shut down/exit; automatic retries; batch links `file[1-20].zip`.
 - Browser integration: `fluxdm-nativehost.exe` + Chrome/Edge/Brave/Firefox extension (catches downloads,
   context menu, detects HLS/DASH streams on the page, site exclusions, Alt+click to skip, "download all
@@ -118,9 +119,10 @@ A **traffic mode** is a set of limits. A **traffic rule** switches to a mode aut
 
 - The values above are defaults. You can change each mode in Settings → Traffic. Connections are capped at
   1–32, and at least one download always runs.
-- Pick the mode with the **Traffic mode** selector in the status bar. That choice is your *manual mode*.
-- Changing the mode applies the new speed and connection limits to every download module (HTTP and
-  BitTorrent) straight away. Then the queue runs again:
+- Pick the mode with the **Traffic mode** selector in the status bar (or Ctrl+1/2/3). That choice is your
+  *selected mode*. It applies whenever no rule covers the current time (see below).
+- Changing the mode applies the new speed and connection limits to every download module straight away. Then
+  the queue runs again:
   - If more downloads are running than the new mode allows, the newest go back to the queue and resume later.
   - If the new mode allows more, waiting downloads start by priority, then by your queue order.
 - Snail mode also limits uploads (torrent seeding) to a quarter of its download limit, with a minimum of
@@ -138,26 +140,52 @@ A rule says "use *mode* during *window*", for example "Snail on weekdays 09:00�
 
 ### How the active mode is chosen
 
-The rules are checked every 15 seconds, and also whenever you change the mode or the rules:
+**Rules take priority.** The rules are checked every 15 seconds, and also whenever you change the mode or
+the rules:
 
-1. The **first** enabled rule whose window includes the current time wins. If rules overlap, the one higher
-   in the list wins.
-2. If no rule matches, your manual mode is used.
+1. The **first** enabled rule whose window includes the current time sets the mode. If rules overlap, the
+   one higher in the list wins.
+2. If no rule matches, your selected mode is used.
 
-**Overriding a rule:** if you pick a mode while a rule is active, your choice wins until that rule's window
-ends. After that, the rule takes control again the next time its window opens. While a rule is in control,
-the status bar shows a clock icon next to the selector. Saving the rule list clears any override.
+Picking a mode never overrides a rule. It only changes your selected mode, which takes effect as soon as no
+rule covers the current time. The selector always shows your selection. While a rule is in control, the
+status bar shows a clock icon and what's running now next to it, for example "Snail until 00:00".
 
-**Example:** your manual mode is High, and you have one rule: "Snail, weekdays 09:00–18:00".
+**Example:** off-peak hours are 00:00–07:00. You select High and add one rule: "Snail, every day,
+07:00–00:00".
 
-- On Monday at 09:00, FluxDM switches to one download at 512 KB/s. Other running downloads go back to the
-  queue.
-- At 12:00 you pick High. High stays on for the rest of Monday's window.
-- At 18:00 the window ends and you're back on your manual mode (High).
-- On Tuesday at 09:00 the rule switches to Snail again.
+- From 07:00 to midnight, the rule sets Snail: one download at a time, at Snail's speed limit.
+- At 00:00 the rule's window ends, so your selected mode (High) applies until 07:00.
+- Picking a mode during the day doesn't change the speed then. It changes what applies from midnight.
 
-Changing the mode from the remote control page works the same as using the selector, so it overrides a
-rule in the same way.
+The remote control page works the same way: its buttons show and set your selected mode, and it shows the
+rule in effect, for example "Snail until 00:00 (rule)".
+
+### Ignore traffic rules (per download)
+
+To give one download full speed while a rule holds the rest back, right-click it and choose **Ignore traffic
+rules** (this works for several selected downloads too). The setting stays until you turn it off, including
+after pausing or restarting FluxDM. The row shows "ignores traffic rules".
+
+While a rule sets a mode other than your selected one, marked downloads form their own group that uses
+your **selected** mode's limits:
+
+- **Their own slots.** With a Snail rule (1 at a time) and High selected (6 at a time), up to 6 marked
+  downloads run next to the rule's one normal download. Marking a download never pushes a normal one back.
+- **Their own speed and connections.** The group shares the selected mode's speed limit and uses its
+  connections per download. Priorities work within each group.
+- **No effect without such a rule.** When no rule applies, or the rule sets your selected mode anyway,
+  everything is one group as usual.
+
+A few notes:
+
+- Video-site downloads (yt-dlp) fix their speed and connections when they start. Marking a running one takes
+  effect after a pause and resume.
+- BitTorrent can't leave single torrents out of a session-wide limit. While any torrent is marked, each
+  torrent gets an equal share of its group's download and upload limits instead. One torrent's unused share
+  isn't passed to the others.
+- Lowering a download's connection count doesn't close connections that are already open. It applies as
+  they finish. Raising it opens new ones.
 
 Traffic rules are separate from a download's own **Schedule download** window. A download's schedule only
 decides *when that download may run*. Traffic rules decide *how many downloads run and how fast*.

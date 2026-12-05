@@ -68,6 +68,7 @@ class Download : public QObject {
     Q_PROPERTY(bool awaitingFiles READ awaitingFiles NOTIFY changed) // torrent: waiting for the user to pick files
     Q_PROPERTY(QVariantList pendingFiles READ pendingFiles NOTIFY changed) // the files to pick from
     Q_PROPERTY(bool sequential READ sequential NOTIFY changed)
+    Q_PROPERTY(bool ignoreTrafficRules READ ignoreTrafficRules NOTIFY changed) // uses the selected mode during a rule
     Q_PROPERTY(QVariantList tags READ tags NOTIFY tagsChanged) // user tag ids
     Q_PROPERTY(qint64 queueOrder READ queueOrder NOTIFY changed)
     Q_PROPERTY(bool certificateProblem READ certificateProblem NOTIFY changed) // stopped: untrusted TLS certificate
@@ -154,6 +155,7 @@ public:
         emit stateChanged(); // lets the UI ask right away
     }
     bool sequential() const { return rec.sequential; }
+    bool ignoreTrafficRules() const { return rec.ignoreTrafficRules; }
     QVariantList tags() const
     {
         QVariantList l;

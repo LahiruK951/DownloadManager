@@ -22,6 +22,8 @@ public:
     void stop(qint64 id) override;
     void setSpeedLimit(qint64 bytesPerSec) override { m_limit = bytesPerSec; }
     void setMaxConnections(int perDownload) override { m_maxConn = qBound(1, perDownload, 8); }
+    void setExemptLimits(qint64 speed, int maxConnections, qint64) override { m_exLimit = speed; m_exMaxConn = qBound(1, maxConnections, 8); }
+    void setTaskExempt(qint64 id, bool exempt) override; // yt-dlp's limits are fixed at start
     QHash<qint64, QByteArray> shutdown() override;
 
     static bool isSupportedSite(const QUrl& url);
@@ -56,4 +58,6 @@ private:
     std::map<qint64, std::unique_ptr<Task>> m_tasks;
     qint64 m_limit = 0;
     int m_maxConn = 4;
+    qint64 m_exLimit = 0; // the pool of downloads ignoring traffic rules
+    int m_exMaxConn = 4;
 };

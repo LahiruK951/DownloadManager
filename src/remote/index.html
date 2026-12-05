@@ -34,6 +34,7 @@
 <header>
   <h1>FluxDM</h1>
   <div class="modes row hidden" id="modes">
+    <span class="meta" id="rule" title="A traffic rule sets the mode now; your choice applies when no rule does"></span>
     <button data-mode="0">Snail</button><button data-mode="1">Medium</button><button data-mode="2">High</button>
   </div>
 </header>
@@ -115,6 +116,10 @@ function render(data) {
   }
   if (!data.downloads.length) { const p = document.createElement("p"); p.className = "meta"; p.textContent = "No downloads yet."; list.append(p); }
   for (const b of document.querySelectorAll(".modes button")) b.classList.toggle("on", Number(b.dataset.mode) === data.mode);
+  const names = ["Snail", "Medium", "High"];
+  $("rule").textContent = data.ruleUntil
+    ? names[data.activeMode] + (data.ruleUntil === "all day" ? " all day" : " until " + data.ruleUntil) + " (rule)"
+    : "";
 }
 
 async function refresh() {

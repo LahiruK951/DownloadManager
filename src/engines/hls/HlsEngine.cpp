@@ -233,11 +233,16 @@ void HlsEngine::pump(qint64 id)
     if (!t || !t->initWritten)
         return;
     const int count = int(t->pl.segments.size());
-    const int conc = qMin(m_maxConn, 6);
+    // The task's pool: the traffic mode's limits, or the selected mode's when it ignores rules.
+    const bool exempt = t->p.exempt;
+    const qint64 poolLimit = exempt ? m_exLimit : m_limit;
+    const int conc = qMin(exempt ? m_exMaxConn : m_maxConn, 6);
     while (t->inFlight.size() < conc && t->nextToRequest < count && t->ready.size() < kReadyWindow) {
-        // Traffic-mode speed limit: pace requests so the average stays under the cap.
-        if (m_limit > 0 || t->p.speedLimit > 0) {
-            qint64 perTask = m_limit > 0 ? qMax<qint64>(16 * 1024, m_limit / qMax<qint64>(1, qint64(m_tasks.size()))) : LLONG_MAX;
+        // Traffic-mode speed limit: pace requests so the average stays under the cap (shared
+        // equally by the tasks of the pool).
+        if (poolLimit > 0 || t->p.speedLimit > 0) {
+            const qint64 inPool = qint64(std::count_if(m_tasks.begin(), m_tasks.end(), [exempt](const auto& kv) { return kv.second->p.exempt == exempt; }));
+            qint64 perTask = poolLimit > 0 ? qMax<qint64>(16 * 1024, poolLimit / qMax<qint64>(1, inPool)) : LLONG_MAX;
             if (t->p.speedLimit > 0)
                 perTask = qMin(perTask, t->p.speedLimit);
             const double allowed = double(perTask) * (double(t->pace.elapsed()) / 1000.0 + 1.0);
@@ -468,6 +473,16 @@ void HlsEngine::setTaskSpeedLimit(qint64 id, qint64 bytesPerSec)
     if (Task* t = task(id)) {
         t->p.speedLimit = bytesPerSec;
         t->pacedBytes = 0;
+        t->pace.restart();
+        pump(id);
+    }
+}
+
+void HlsEngine::setTaskExempt(qint64 id, bool exempt)
+{
+    if (Task* t = task(id); t && t->p.exempt != exempt) {
+        t->p.exempt = exempt;
+        t->pacedBytes = 0; // pace afresh against the new pool's share
         t->pace.restart();
         pump(id);
     }

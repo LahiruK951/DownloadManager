@@ -224,8 +224,16 @@ QByteArray RemoteServer::downloadsJson() const
                                 {QStringLiteral("eta"), d->eta()},
                                 {QStringLiteral("error"), d->failed() ? d->error() : QString()}});
     }
+    // mode: the user's selection (what the buttons show); activeMode: the mode in effect now.
+    // ruleUntil: a rule in effect ends at "HH:MM" ("all day" for a whole-day rule), "" = no rule.
+    QString ruleUntil;
+    if (const TrafficRule* rule = m_mgr->activeTrafficRule())
+        ruleUntil = rule->window.fromMin == rule->window.toMin ? QStringLiteral("all day") : ScheduleWindow::hhmm(rule->window.toMin);
     return QJsonDocument(QJsonObject{{QStringLiteral("downloads"), list},
-                                     {QStringLiteral("mode"), m_mgr->trafficMode()}}).toJson(QJsonDocument::Compact);
+                                     {QStringLiteral("mode"), m_mgr->manualTrafficMode()},
+                                     {QStringLiteral("activeMode"), m_mgr->trafficMode()},
+                                     {QStringLiteral("ruleUntil"), ruleUntil}})
+        .toJson(QJsonDocument::Compact);
 }
 
 void RemoteServer::handle(QTcpSocket* s, const Request& r)

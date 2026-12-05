@@ -2723,6 +2723,162 @@ private slots:
         QVERIFY(a->queued() && b->queued());
     }
 
+    void trafficRulesTakePriority()
+    {
+        // A rule covering the current time always decides; the user's selection applies only
+        // when no rule does (no "override until the window ends" any more).
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.load();
+        mgr.setTrafficMode(TrafficMode::High);
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::High));
+        QVERIFY(!mgr.trafficModeScheduled());
+        QVERIFY(!mgr.activeTrafficRule());
+
+        const TrafficRule always{true, ScheduleWindow{0x7F, 0, 0}, TrafficMode::Low}; // every day, all day
+        mgr.setTrafficRules({always});
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Low));
+        QVERIFY(mgr.trafficModeScheduled());
+        QVERIFY(mgr.activeTrafficRule());
+        QCOMPARE(mgr.activeTrafficRule()->mode, int(TrafficMode::Low));
+
+        mgr.setTrafficMode(TrafficMode::Medium); // picking a mode during a rule only changes the selection
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Low));
+        QCOMPARE(mgr.manualTrafficMode(), int(TrafficMode::Medium));
+
+        TrafficRule off = always;
+        off.enabled = false;
+        mgr.setTrafficRules({off}); // no rule in effect: the selection applies
+        QCOMPARE(mgr.trafficMode(), int(TrafficMode::Medium));
+        QVERIFY(!mgr.trafficModeScheduled());
+    }
+
+    void poolShareSplitsEvenly()
+    {
+        // BitTorrent's split of a pool limit while some torrents ignore traffic rules.
+        QCOMPARE(TrafficMode::poolShare(0, 3, 0), qint64(0));             // unlimited pool, no own cap
+        QCOMPARE(TrafficMode::poolShare(0, 3, 5000), qint64(5000));       // unlimited pool: own cap only
+        QCOMPARE(TrafficMode::poolShare(300000, 3, 0), qint64(100000));   // equal shares
+        QCOMPARE(TrafficMode::poolShare(300000, 3, 50000), qint64(50000)); // own cap below the share
+        QCOMPARE(TrafficMode::poolShare(300000, 0, 0), qint64(300000));
+        QCOMPARE(TrafficMode::poolShare(2000, 4, 0), qint64(1024));       // never below 1 KB/s
+    }
+
+    void ignoreRulesHasOwnSlots()
+    {
+        // Rule Snail (1 at a time) while High (6) is selected: a download marked "Ignore traffic
+        // rules" runs in its own group next to the rule's download, without pushing it back.
+        RangeServer srv;
+        srv.data = makeData(2 * 1024 * 1024);
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.addEngine(new WwwEngine);
+        mgr.load();
+        TrafficMode::Limits low = mgr.limits(TrafficMode::Low);
+        low.maxDownloads = 1;
+        mgr.setLimits(TrafficMode::Low, low);
+        TrafficMode::Limits high = mgr.limits(TrafficMode::High);
+        high.maxDownloads = 6;
+        mgr.setLimits(TrafficMode::High, high);
+        mgr.setTrafficMode(TrafficMode::High);
+        mgr.setTrafficRules({TrafficRule{true, ScheduleWindow{0x7F, 0, 0}, TrafficMode::Low}});
+        QVERIFY(mgr.exemptPoolActive());
+
+        Download* a = mgr.add(srv.url("/a.bin"), dir.path(), {}, false);
+        Download* b = mgr.add(srv.url("/b.bin"), dir.path(), {}, false);
+        mgr.setSpeedLimit(a, 64); // slow, so nothing finishes while we look
+        mgr.setSpeedLimit(b, 64);
+        mgr.resume(a);
+        QTRY_VERIFY_WITH_TIMEOUT(a->running(), 5000);
+        mgr.resume(b);
+        QVERIFY(b->queued()); // the rule's only slot is taken
+
+        mgr.setIgnoreTrafficRules({b}, true);
+        QVERIFY(b->ignoreTrafficRules());
+        QTRY_VERIFY_WITH_TIMEOUT(b->running(), 5000);
+        QVERIFY(a->running());
+        QVERIFY(db.loadDownloads().first().ignoreTrafficRules); // saved (newest first: b)
+
+        mgr.setIgnoreTrafficRules({b}, false); // back in the rule's group: one too many, the newest waits
+        QVERIFY(b->queued());
+        QVERIFY(a->running());
+        QVERIFY(!db.loadDownloads().first().ignoreTrafficRules);
+    }
+
+    void ignoreRulesNeedsADifferentRule()
+    {
+        // Without a rule, or with a rule that sets the selected mode anyway, marking adds no slots.
+        RangeServer srv;
+        srv.data = makeData(2 * 1024 * 1024);
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.addEngine(new WwwEngine);
+        mgr.load();
+        TrafficMode::Limits high = mgr.limits(TrafficMode::High);
+        high.maxDownloads = 1;
+        mgr.setLimits(TrafficMode::High, high);
+        mgr.setTrafficMode(TrafficMode::High);
+
+        Download* a = mgr.add(srv.url("/a.bin"), dir.path(), {}, false);
+        Download* b = mgr.add(srv.url("/b.bin"), dir.path(), {}, false);
+        mgr.setSpeedLimit(a, 64);
+        mgr.setSpeedLimit(b, 64);
+        mgr.setIgnoreTrafficRules({b}, true);
+        mgr.resume(a);
+        QTRY_VERIFY_WITH_TIMEOUT(a->running(), 5000);
+        mgr.resume(b);
+        QVERIFY(!mgr.exemptPoolActive());
+        QVERIFY(b->queued()); // no rule: one group, one slot
+
+        mgr.setTrafficRules({TrafficRule{true, ScheduleWindow{0x7F, 0, 0}, TrafficMode::High}});
+        QVERIFY(mgr.trafficModeScheduled());
+        QVERIFY(!mgr.exemptPoolActive()); // the rule sets High, the selection is High
+        QVERIFY(b->queued());
+        QVERIFY(a->running());
+    }
+
+    void ignoreRulesSkipsRuleSpeed()
+    {
+        // Rule Snail at 64 KB/s, High (unlimited) selected: the marked download isn't held to the
+        // rule's speed limit, the other one is.
+        RangeServer srv;
+        srv.data = makeData(2 * 1024 * 1024);
+        srv.chunk = 16 * 1024;
+        QVERIFY(srv.start());
+        QTemporaryDir dir;
+        Database db;
+        QVERIFY(db.open(dir.path()));
+        DownloadManager mgr(&db);
+        mgr.addEngine(new WwwEngine);
+        mgr.load();
+        TrafficMode::Limits low = mgr.limits(TrafficMode::Low);
+        low.maxDownloads = 1;
+        low.speedLimitKBps = 64;
+        mgr.setLimits(TrafficMode::Low, low);
+        TrafficMode::Limits high = mgr.limits(TrafficMode::High);
+        high.speedLimitKBps = 0;
+        mgr.setLimits(TrafficMode::High, high);
+        mgr.setTrafficMode(TrafficMode::High);
+        mgr.setTrafficRules({TrafficRule{true, ScheduleWindow{0x7F, 0, 0}, TrafficMode::Low}});
+
+        Download* normal = mgr.add(srv.url("/normal.bin"), dir.path(), {}, false);
+        Download* marked = mgr.add(srv.url("/marked.bin"), dir.path(), {}, false);
+        mgr.setIgnoreTrafficRules({marked}, true);
+        mgr.resume(normal);
+        mgr.resume(marked);
+        QTRY_VERIFY_WITH_TIMEOUT(marked->completed(), 15000);
+        QVERIFY2(normal->received() < 1024 * 1024, qPrintable(QString::number(normal->received())));
+        QVERIFY(!normal->completed());
+    }
+
     void higherPriorityGoesFirst()
     {
         // Free slots don't let lower priorities run alongside a higher one: it goes first.

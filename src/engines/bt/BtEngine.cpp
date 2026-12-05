@@ -23,6 +23,8 @@
 #include <libtorrent/torrent_status.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
+#include "core/TrafficMode.h"
+
 namespace lt = libtorrent;
 
 namespace {
@@ -140,6 +142,7 @@ void BtEngine::start(const TaskParams& p)
     t.lastResume = p.resumeData;
     t.pickFiles = p.pickFiles && !p.seedOnly;
     t.sequential = p.sequential;
+    t.exempt = p.exempt;
 
     lt::error_code ec;
     if (!p.resumeData.isEmpty()) {
@@ -243,8 +246,7 @@ void BtEngine::addTorrent(Task& t, lt::add_torrent_params atp)
         failTask(t, msg);
         return;
     }
-    if (t.speedLimit > 0)
-        t.h.set_download_limit(int(qMin<qint64>(t.speedLimit, INT_MAX)));
+    applyLimits(); // its own cap, and its pool's share while some torrents ignore traffic rules
     if (t.h.torrent_file())
         emitMeta(t);
 }
@@ -255,8 +257,16 @@ void BtEngine::setTaskSpeedLimit(qint64 id, qint64 bytesPerSec)
     if (it == m_tasks.end())
         return;
     it->second.speedLimit = bytesPerSec;
-    if (it->second.h.is_valid())
-        it->second.h.set_download_limit(bytesPerSec > 0 ? int(qMin<qint64>(bytesPerSec, INT_MAX)) : 0);
+    applyLimits();
+}
+
+void BtEngine::setTaskExempt(qint64 id, bool exempt)
+{
+    auto it = m_tasks.find(id);
+    if (it == m_tasks.end() || it->second.exempt == exempt)
+        return;
+    it->second.exempt = exempt;
+    applyLimits();
 }
 
 void BtEngine::stop(qint64 id)
@@ -293,6 +303,7 @@ void BtEngine::removeTask(qint64 id, bool removeFromSession)
     if (removeFromSession && it->second.h.is_valid())
         m_ses->remove_torrent(it->second.h);
     m_tasks.erase(it);
+    applyLimits(); // one torrent fewer to share a pool's limit
 }
 
 void BtEngine::failTask(Task& t, const QString& error)
@@ -631,23 +642,64 @@ void BtEngine::emitStats(bool full)
 
 void BtEngine::setSpeedLimit(qint64 bytesPerSec)
 {
-    lt::settings_pack sp;
-    sp.set_int(lt::settings_pack::download_rate_limit, int(qMin<qint64>(bytesPerSec, INT_MAX)));
-    m_ses->apply_settings(std::move(sp));
+    m_limit = qMax<qint64>(0, bytesPerSec);
+    applyLimits();
 }
 
 void BtEngine::setUploadLimit(qint64 bytesPerSec)
 {
-    lt::settings_pack sp;
-    sp.set_int(lt::settings_pack::upload_rate_limit, int(qMin<qint64>(bytesPerSec, INT_MAX)));
-    m_ses->apply_settings(std::move(sp));
+    m_upLimit = qMax<qint64>(0, bytesPerSec);
+    applyLimits();
 }
 
 void BtEngine::setMaxConnections(int perDownload)
 {
+    m_maxConn = qMax(1, perDownload);
+    applyLimits();
+}
+
+void BtEngine::setExemptLimits(qint64 speed, int maxConnections, qint64 upload)
+{
+    m_exLimit = qMax<qint64>(0, speed);
+    m_exMaxConn = qMax(1, maxConnections);
+    m_exUpLimit = qMax<qint64>(0, upload);
+    applyLimits();
+}
+
+void BtEngine::applyLimits()
+{
+    if (m_down || !m_ses)
+        return;
+    auto clampInt = [](qint64 v) { return int(qMin<qint64>(v, INT_MAX)); };
+    auto connCap = [](int perDownload) { return qMax(50, perDownload * 25); }; // peers, from "connections per download"
+    int inPool[2] = {0, 0};
+    for (const auto& [id, t] : m_tasks)
+        if (t.h.is_valid())
+            ++inPool[t.exempt ? 1 : 0];
+    const bool split = inPool[1] > 0;
+
     lt::settings_pack sp;
-    sp.set_int(lt::settings_pack::connections_limit, qMax(50, perDownload * 25));
+    // Without exempt torrents the session limits apply to all (shared dynamically). With some,
+    // libtorrent can't leave them out of a session limit, so each torrent gets its pool's share.
+    sp.set_int(lt::settings_pack::download_rate_limit, split ? 0 : clampInt(m_limit));
+    sp.set_int(lt::settings_pack::upload_rate_limit, split ? 0 : clampInt(m_upLimit));
+    sp.set_int(lt::settings_pack::connections_limit, split ? connCap(m_maxConn) + connCap(m_exMaxConn) : connCap(m_maxConn));
     m_ses->apply_settings(std::move(sp));
+
+    for (auto& [id, t] : m_tasks) {
+        if (!t.h.is_valid())
+            continue;
+        const int g = t.exempt ? 1 : 0;
+        if (!split) {
+            t.h.set_download_limit(t.speedLimit > 0 ? clampInt(t.speedLimit) : 0);
+            t.h.set_upload_limit(0);
+            t.h.set_max_connections(-1); // the session limit decides
+            continue;
+        }
+        t.h.set_download_limit(clampInt(TrafficMode::poolShare(g ? m_exLimit : m_limit, inPool[g], t.speedLimit)));
+        t.h.set_upload_limit(clampInt(TrafficMode::poolShare(g ? m_exUpLimit : m_upLimit, inPool[g], 0)));
+        t.h.set_max_connections(qMax(10, connCap(g ? m_exMaxConn : m_maxConn) / inPool[g]));
+    }
 }
 
 void BtEngine::setSeedRatio(double ratio) { m_ratio = ratio; }
