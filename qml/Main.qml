@@ -86,7 +86,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Paste]; enabled: !win.dialogOpen; onActivated: addDialog.openWith(App.clipboardUrls()) }
     Shortcut { sequence: StandardKey.Delete; enabled: !win.dialogOpen && App.selectionCount > 0; onActivated: deleteDialog.openForSelection() }
     Shortcut { sequence: StandardKey.SelectAll; enabled: !win.dialogOpen && !topBar.searchFocused; onActivated: App.selectAll() }
-    Shortcut { sequence: "Esc"; enabled: !win.dialogOpen && App.selectionCount > 1; onActivated: App.clearSelection() }
+    Shortcut { sequence: "Esc"; enabled: !win.dialogOpen && (App.selectionCount > 1 || App.checkMode); onActivated: App.clearSelection() }
     Shortcut { sequence: StandardKey.Find; onActivated: topBar.focusSearch() }
     Shortcut { sequence: "Ctrl+Shift+P"; enabled: !win.dialogOpen; onActivated: App.pauseAll() }
     Shortcut { sequence: "Ctrl+Shift+R"; enabled: !win.dialogOpen; onActivated: App.resumeAll() }
@@ -220,6 +220,8 @@ ApplicationWindow {
         else if (v.startsWith("move:")) devMoveTimer.start()
         else if (v === "speedlimit") { App.select(App.downloads.idAt(0)); speedLimitDialog.openFor(App.selected) }
         else if (v === "multi") { App.select(App.downloads.idAt(0)); App.toggleSelect(App.downloads.idAt(1)); App.toggleSelect(App.downloads.idAt(3)) }
+        else if (v === "selall") App.selectAll()
+        else if (v === "selmenu") devSelTimer.start()
         else if (v === "toast") devToastTimer.start()
         else if (v.startsWith("ctx")) devMenuTimer.start() // ctx[:<row>], ctx-multi
         else if (v === "network-manual") { // throwaway profile only
@@ -349,6 +351,7 @@ ApplicationWindow {
     }
     Timer { id: crashTimer; interval: 800; onTriggered: if (!win.dialogOpen) reportDialog.openReport(true) }
     Timer { id: devSortTimer; interval: 600; onTriggered: filterBar.openSortMenu() }
+    Timer { id: devSelTimer; interval: 600; onTriggered: filterBar.openSelectMenu() }
     Timer { id: devToastTimer; interval: 1200; onTriggered: toast.show(qsTr("Imported 12 download(s) (paused).")) }
     FileDialog {
         id: torrentFileDialog

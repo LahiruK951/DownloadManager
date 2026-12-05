@@ -231,6 +231,11 @@ QString AppController::addSilently(const QString& text, const QString& folder, c
 void AppController::selectionUpdated()
 {
     ++m_selRev;
+    const bool check = m_sel.size() >= 2 ? true : (m_sel.isEmpty() ? false : m_checkMode);
+    if (check != m_checkMode) {
+        m_checkMode = check;
+        emit checkModeChanged();
+    }
     emit selectionChanged();
 }
 
@@ -291,25 +296,57 @@ void AppController::selectAll()
         m_selected = byId(m_sel.first());
         emit selectedChanged();
     }
+    if (!m_sel.isEmpty() && !m_checkMode) { // even a single row: the user asked for checkboxes
+        m_checkMode = true;
+        emit checkModeChanged();
+    }
     selectionUpdated();
 }
 
-void AppController::selectFinished()
+void AppController::selectByKind(const QString& kind)
 {
-    QList<qint64> done;
+    if (kind == QLatin1String("all")) {
+        selectAll();
+        return;
+    }
+    const auto matches = [&kind](const Download* d) {
+        if (kind == QLatin1String("downloading")) return !d->completed();
+        if (kind == QLatin1String("seeding"))     return d->seeding();
+        if (kind == QLatin1String("completed"))   return d->completed();
+        if (kind == QLatin1String("stopped"))     return !d->completed() && (d->paused() || d->failed());
+        return false;
+    };
+    QList<qint64> found;
     for (int r = 0; r < m_proxy->rowCount(); ++r)
-        if (Download* d = byId(m_proxy->idAt(r)); d && d->completed())
-            done.append(d->id());
-    if (done.isEmpty()) {
-        emit notice(tr("None of these downloads is finished yet."));
+        if (Download* d = byId(m_proxy->idAt(r)); d && matches(d))
+            found.append(d->id());
+    if (found.isEmpty()) {
+        if (kind == QLatin1String("downloading")) emit notice(tr("All of these downloads are finished."));
+        else if (kind == QLatin1String("seeding")) emit notice(tr("None of these downloads is seeding."));
+        else if (kind == QLatin1String("completed")) emit notice(tr("None of these downloads is finished yet."));
+        else if (kind == QLatin1String("stopped")) emit notice(tr("None of these downloads is paused or stopped by an error."));
         return; // keep what was selected
     }
-    m_sel = done;
+    m_sel = found;
     if (!m_selected || !m_sel.contains(m_selected->id())) {
         m_selected = byId(m_sel.first());
         emit selectedChanged();
     }
+    if (!m_checkMode) {
+        m_checkMode = true;
+        emit checkModeChanged();
+    }
     selectionUpdated();
+}
+
+int AppController::viewSelectionState() const
+{
+    const int rows = m_proxy->rowCount();
+    int picked = 0;
+    for (int r = 0; r < rows; ++r)
+        if (m_sel.contains(m_proxy->idAt(r)))
+            ++picked;
+    return picked == 0 ? 0 : (picked == rows ? 2 : 1);
 }
 
 void AppController::clearSelection()

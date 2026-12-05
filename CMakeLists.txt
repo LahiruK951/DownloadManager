@@ -146,6 +146,7 @@ set(FLUXDM_QML_FILES
     qml/FTextField.qml
     qml/FTextArea.qml
     qml/FCheckBox.qml
+    qml/CheckMark.qml
     qml/FSwitch.qml
     qml/FComboBox.qml
     qml/FSpinBox.qml
