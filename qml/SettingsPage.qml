@@ -78,7 +78,9 @@ Popup {
 
     onAboutToShow: {
         tum = [App.tumSettings(0), App.tumSettings(1), App.tumSettings(2)]
-        rules = App.trafficRules()
+        // A plain JS copy: the list from C++ hands out a new copy of a rule on every read, so the
+        // rule rows' in-place edits (page.rules[i].to = …) would be lost and the old rules saved.
+        rules = JSON.parse(JSON.stringify(App.trafficRules()))
         folderField.text = App.defaultFolder
         upField.value = App.uploadLimitKBps()
         ratioField.value = Math.round(App.seedRatio() * 10)
