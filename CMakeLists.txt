@@ -32,7 +32,6 @@ add_library(fluxcore STATIC
     src/core/Updater.h                src/core/Updater.cpp
     src/core/ExternalTools.h          src/core/ExternalTools.cpp
     src/core/AttachmentCheck.h        src/core/AttachmentCheck.cpp
-    src/core/FdmImport.h              src/core/FdmImport.cpp
     src/core/MeteredGuard.h           src/core/MeteredGuard.cpp
     src/core/TorrentFolderWatcher.h   src/core/TorrentFolderWatcher.cpp
     src/core/MediaConvert.h           src/core/MediaConvert.cpp

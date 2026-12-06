@@ -93,7 +93,7 @@ App:
   downloading (torrents), multi-select, sorting (date/name/size/status), folders by file type, move to folder, rename,
   open/open with, missing-file detection, import/export, per-download speed limit, completion notification
   + sound, keeps the PC awake while downloading, tray, clipboard monitor, light/dark, manual queue order,
-  separate download windows, zoom, import from Free Download Manager, duplicate-link warning ("Continue it"
+  separate download windows, zoom, duplicate-link warning ("Continue it"
   for an unfinished download of the same file), checksum
   check (MD5/SHA-1/SHA-256/SHA-512), extract finished archives (7-Zip or Windows tar), speed graph and
   traffic totals (today/month/all time), auto-remove finished entries, start with Windows, keyboard
