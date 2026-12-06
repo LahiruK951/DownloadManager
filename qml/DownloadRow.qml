@@ -107,12 +107,12 @@ Rectangle {
                 else ctx.popup()
                 return
             }
-            if (mouse.modifiers & Qt.ControlModifier) {
-                App.toggleSelect(row.d.id)
-                return
-            }
             if (mouse.modifiers & Qt.ShiftModifier) {
                 App.selectRange(row.d.id)
+                return
+            }
+            if ((mouse.modifiers & Qt.ControlModifier) || App.checkMode) { // checkboxes showing: no Ctrl needed
+                App.toggleSelect(row.d.id)
                 return
             }
             if (row.isCurrent && App.selectionCount === 1)
@@ -123,6 +123,7 @@ Rectangle {
             }
         }
         onDoubleClicked: {
+            if (App.checkMode) return // two quick toggles, not "open"
             if (row.d.completed) App.openFile(row.d.id)
             else App.togglePause(row.d.id)
         }
@@ -134,6 +135,12 @@ Rectangle {
         anchors.leftMargin: 16
         anchors.rightMargin: 10
         spacing: 14
+
+        CheckMark { // multi-select: shown from the 2nd selected item until nothing is selected
+            visible: App.checkMode
+            state: row.isSelected ? 2 : 0
+            hovered: hoverH.hovered
+        }
 
         Rectangle { // file-type tile
             readonly property color c: Theme.categoryColor(row.d.category)

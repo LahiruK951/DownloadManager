@@ -33,6 +33,7 @@ Rectangle {
 
     readonly property var currentSort: sortKeys.find(k => k.key === App.sortKey) || sortKeys[0]
     function openSortMenu() { sortMenu.popup(sortBtn, sortBtn.width - sortMenu.width, sortBtn.height + 4) }
+    function openSelectMenu() { selectMenu.popup(selectPill, 0, selectPill.height + 4) }
 
     Rectangle { // fade at the right edge while more chips are hidden there
         z: 1
@@ -52,7 +53,7 @@ Rectangle {
     Flickable {
         id: chipScroll
         anchors.fill: parent
-        anchors.rightMargin: sortBtn.width + 16
+        anchors.rightMargin: sortBtn.width + selectPill.width + 24
         anchors.leftMargin: 12
         anchors.topMargin: 9
         contentWidth: chipRow.width
@@ -115,6 +116,108 @@ Rectangle {
         implicitWidth: 180
         FMenuItem { glyph: String.fromCharCode(0xE70F); text: qsTr("Edit tag…"); onTriggered: root.editTagRequested(tagMenu.tag) }
         FMenuItem { glyph: Theme.icons.del; danger: true; text: qsTr("Delete tag"); onTriggered: App.removeTag(tagMenu.tag.id) }
+    }
+
+    // Select control: [⌄ | ☐] left of the sort button. The chevron picks a subset, the box selects
+    // everything shown (or clears when all are selected already).
+    Rectangle {
+        id: selectPill
+        anchors.right: sortBtn.left
+        anchors.rightMargin: 8
+        anchors.top: parent.top
+        anchors.topMargin: 9
+        width: 54
+        height: 28
+        radius: 14
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.border
+        clip: true
+
+        // re-read when the selection, the rows shown or the filter change
+        readonly property int viewState: (App.selectionRev, App.downloads.count, App.filter, App.search, App.viewSelectionState())
+
+        AbstractButton {
+            id: selChevron
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 24
+            hoverEnabled: true
+            focusPolicy: Qt.TabFocus
+            Accessible.name: qsTr("Select…")
+            onClicked: root.openSelectMenu()
+            ToolTip.visible: hovered && !selectMenu.visible
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("Select…")
+            background: Rectangle {
+                topLeftRadius: 14
+                bottomLeftRadius: 14
+                color: selChevron.hovered || selectMenu.visible ? Theme.hover : "transparent"
+            }
+            contentItem: Text {
+                text: Theme.icons.chevronDown
+                font.family: Theme.iconFont
+                font.pixelSize: 10
+                rotation: selectMenu.visible ? 180 : 0
+                leftPadding: 3
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                color: Theme.text
+            }
+        }
+        Rectangle { // divider
+            x: selChevron.width
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1
+            height: 16
+            color: Theme.border
+        }
+        AbstractButton {
+            id: selBox
+            anchors.left: selChevron.right
+            anchors.leftMargin: 1
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            hoverEnabled: true
+            focusPolicy: Qt.TabFocus
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: qsTr("Select all")
+            Accessible.checked: selectPill.viewState === 2
+            onClicked: selectPill.viewState === 2 ? App.clearSelection() : App.selectAll()
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: selectPill.viewState === 2 ? qsTr("Clear selection") : qsTr("Select all")
+            background: Rectangle {
+                topRightRadius: 14
+                bottomRightRadius: 14
+                color: selBox.hovered ? Theme.hover : "transparent"
+            }
+            contentItem: Item {
+                CheckMark {
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: -2
+                    state: selectPill.viewState
+                    hovered: selBox.hovered
+                }
+            }
+        }
+    }
+
+    FMenu {
+        id: selectMenu
+        implicitWidth: 180
+        FMenuItem { text: qsTr("All"); onTriggered: App.selectAll() }
+        FMenuItem { text: qsTr("Downloads only"); onTriggered: App.selectByKind("downloading") }
+        FMenuItem {
+            text: qsTr("Uploads only")
+            visible: App.torrentSupport
+            height: visible ? implicitHeight : 0
+            onTriggered: App.selectByKind("seeding")
+        }
+        FMenuItem { text: qsTr("Completed"); onTriggered: App.selectByKind("completed") }
+        FMenuItem { text: qsTr("Stopped"); onTriggered: App.selectByKind("stopped") }
     }
 
     Chip { // "Sort: Newest first ▾"

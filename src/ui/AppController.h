@@ -33,6 +33,7 @@ class AppController : public QObject {
     Q_PROPERTY(QObject* selected READ selected NOTIFY selectedChanged)
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     Q_PROPERTY(int selectionRev READ selectionRev NOTIFY selectionChanged) // bump to re-evaluate isSelected()
+    Q_PROPERTY(bool checkMode READ checkMode NOTIFY checkModeChanged) // rows show checkboxes; a click toggles
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(QVariantMap counts READ counts NOTIFY countsChanged)
@@ -282,7 +283,8 @@ public:
     Q_INVOKABLE void toggleSelect(qint64 id);        // Ctrl+click
     Q_INVOKABLE void selectRange(qint64 id);         // Shift+click, from the current item
     Q_INVOKABLE void selectAll();
-    Q_INVOKABLE void selectFinished();               // just the finished ones in the list as shown
+    Q_INVOKABLE void selectByKind(const QString& kind); // downloading | seeding | completed | stopped, in the list as shown
+    Q_INVOKABLE int viewSelectionState() const;      // rows shown: 0 none selected, 1 some, 2 all
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE bool isSelected(qint64 id) const { return m_sel.contains(id); }
     Q_INVOKABLE QVariantList selectedIds() const;
@@ -296,6 +298,7 @@ public:
     Q_INVOKABLE void moveSelectionInQueue(const QString& where);
     int selectionCount() const { return int(m_sel.size()); }
     int selectionRev() const { return m_selRev; }
+    bool checkMode() const { return m_checkMode; }
     Q_INVOKABLE void pause(qint64 id);
     Q_INVOKABLE void resume(qint64 id);
     Q_INVOKABLE void togglePause(qint64 id);
@@ -402,6 +405,7 @@ public:
 signals:
     void selectedChanged();
     void selectionChanged();
+    void checkModeChanged();
     void filterChanged();
     void searchChanged();
     void countsChanged();
@@ -460,6 +464,7 @@ private:
     QPointer<Download> m_selected;
     QList<qint64> m_sel; // multi-selection (includes the current item)
     int m_selRev = 0;
+    bool m_checkMode = false; // on from the 2nd selected item until the selection is empty
     void selectionUpdated();
     QVariantMap m_counts;
     QTimer m_recountTimer;

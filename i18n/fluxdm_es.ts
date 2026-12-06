@@ -539,6 +539,18 @@
         <source>%1 until %2</source>
         <translation>%1 hasta las %2</translation>
     </message>
+    <message>
+        <source>All of these downloads are finished.</source>
+        <translation>Todas estas descargas ya han terminado.</translation>
+    </message>
+    <message>
+        <source>None of these downloads is seeding.</source>
+        <translation>Ninguna de estas descargas se está compartiendo.</translation>
+    </message>
+    <message>
+        <source>None of these downloads is paused or stopped by an error.</source>
+        <translation>Ninguna de estas descargas está en pausa ni detenida por un error.</translation>
+    </message>
 </context>
 <context>
     <name>BottomPanel</name>
@@ -2070,6 +2082,30 @@
     <message>
         <source>Sort by %1</source>
         <translation>Ordenar por %1</translation>
+    </message>
+    <message>
+        <source>Select…</source>
+        <translation>Seleccionar…</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Seleccionar todo</translation>
+    </message>
+    <message>
+        <source>Clear selection</source>
+        <translation>Quitar la selección</translation>
+    </message>
+    <message>
+        <source>Downloads only</source>
+        <translation>Solo descargas</translation>
+    </message>
+    <message>
+        <source>Uploads only</source>
+        <translation>Solo subidas</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Detenidas</translation>
     </message>
 </context>
 <context>
@@ -3634,14 +3670,6 @@
     <message>
         <source>Pause all (Ctrl+Shift+P)</source>
         <translation>Pausar todo (Ctrl+Mayús+P)</translation>
-    </message>
-    <message>
-        <source>Select all</source>
-        <translation>Seleccionar todo</translation>
-    </message>
-    <message>
-        <source>Select finished</source>
-        <translation>Seleccionar terminadas</translation>
     </message>
 </context>
 <context>
