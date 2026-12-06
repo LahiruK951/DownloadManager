@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">FluxDM</string>
+    <string name="downloads_empty_title">No downloads yet</string>
+    <string name="downloads_empty_hint">Tap Add to download a link.</string>
+    <string name="action_add">Add</string>
+    <string name="add_coming_soon">Adding downloads is coming soon.</string>
+</resources>

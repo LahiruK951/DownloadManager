@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light and dark follow the system (DayNight); values-night/colors.xml swaps the palette. -->
+    <style name="Theme.FluxDM" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/fluxdm_accent</item>
+        <item name="colorOnPrimary">@color/fluxdm_on_accent</item>
+        <item name="colorPrimaryContainer">@color/fluxdm_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/fluxdm_on_accent_soft</item>
+        <item name="colorSecondary">@color/fluxdm_accent</item>
+        <item name="colorOnSecondary">@color/fluxdm_on_accent</item>
+        <item name="colorSecondaryContainer">@color/fluxdm_accent_soft</item>
+        <item name="colorOnSecondaryContainer">@color/fluxdm_on_accent_soft</item>
+        <item name="android:colorBackground">@color/fluxdm_bg</item>
+        <item name="colorOnBackground">@color/fluxdm_text</item>
+        <item name="colorSurface">@color/fluxdm_bg</item>
+        <item name="colorOnSurface">@color/fluxdm_text</item>
+        <item name="colorSurfaceContainer">@color/fluxdm_surface</item>
+        <item name="colorSurfaceVariant">@color/fluxdm_surface_alt</item>
+        <item name="colorOnSurfaceVariant">@color/fluxdm_text_dim</item>
+        <item name="colorOutline">@color/fluxdm_border</item>
+        <item name="colorError">@color/fluxdm_error</item>
+    </style>
+</resources>
