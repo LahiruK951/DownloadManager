@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+/*
+ * FluxDM palette, copied from docs/brand/README.md (keep in step with it).
+ * Light by default; dark follows the system setting.
+ */
+:root {
+  --fluxdm-bg: #f6f7f9;
+  --fluxdm-surface: #ffffff;
+  --fluxdm-surface-alt: #eef0f3;
+  --fluxdm-border: #e1e4e8;
+  --fluxdm-text: #1f2328;
+  --fluxdm-text-dim: #656d76;
+  --fluxdm-accent: #2f7cf6;
+  --fluxdm-accent-hover: #1f6be0;
+  --fluxdm-accent-soft: #e6efff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fluxdm-bg: #1b1d21;
+    --fluxdm-surface: #23262b;
+    --fluxdm-surface-alt: #2b2f35;
+    --fluxdm-border: #363a41;
+    --fluxdm-text: #e6e8eb;
+    --fluxdm-text-dim: #9aa1ab;
+    --fluxdm-accent: #4c8dff;
+    --fluxdm-accent-hover: #6aa0ff;
+    --fluxdm-accent-soft: #1f3354;
+  }
+}
+
+/* Tailwind utilities: bg-bg, bg-surface, text-text, text-dim, border-line, bg-accent, ... */
+@theme inline {
+  --color-bg: var(--fluxdm-bg);
+  --color-surface: var(--fluxdm-surface);
+  --color-surface-alt: var(--fluxdm-surface-alt);
+  --color-line: var(--fluxdm-border);
+  --color-text: var(--fluxdm-text);
+  --color-dim: var(--fluxdm-text-dim);
+  --color-accent: var(--fluxdm-accent);
+  --color-accent-hover: var(--fluxdm-accent-hover);
+  --color-accent-soft: var(--fluxdm-accent-soft);
+  --radius-control: 8px;
+  --radius-card: 12px;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
