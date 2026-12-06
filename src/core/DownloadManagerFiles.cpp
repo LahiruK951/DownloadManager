@@ -432,6 +432,96 @@ QList<Download*> DownloadManager::addFromMetalink(const QString& metalinkPath, c
     return out;
 }
 
+// ------------------------------------------------------------------ import a download list
+
+DownloadList::ImportResult DownloadManager::importList(const DownloadList::Parsed& list,
+                                                       const std::function<QString(const QString& url)>& folderFor)
+{
+    DownloadList::ImportResult res;
+    for (const DownloadList::Entry& e : list.entries) {
+        if (findByUrl(e.url)) { // also catches a link given twice in the same file
+            ++res.duplicates;
+            continue;
+        }
+        const QString checksum = Checksum::parse(e.expectedHash).hex.isEmpty() ? QString() : e.expectedHash;
+        auto tagIds = [&](QList<int> ids) {
+            for (const QString& name : e.tags) {
+                const int id = tagIdByName(name, list.tagColors.value(name));
+                if (id > 0 && !ids.contains(id))
+                    ids << id;
+            }
+            return ids;
+        };
+
+        if (e.completed) {
+            // A finished download comes back only while its file (or torrent folder) is still there.
+            QString path = e.filePath;
+            if (path.isEmpty() && !e.folder.isEmpty() && !e.title.isEmpty())
+                path = QDir(e.folder).filePath(e.title);
+            const QFileInfo fi(path);
+            if (path.isEmpty() || !fi.exists()) {
+                ++res.missing;
+                continue;
+            }
+            DownloadRecord r;
+            r.id = ++m_nextId;
+            DownloadEngine* eng = engineFor(e.url);
+            r.moduleUid = eng ? eng->moduleUid() : (e.module.isEmpty() ? r.moduleUid : e.module);
+            r.url = e.url;
+            r.referrer = headerSafe(e.referrer);
+            r.userAgent = headerSafe(e.userAgent);
+            r.destDir = e.folder.isEmpty() ? QDir::toNativeSeparators(fi.absolutePath()) : e.folder;
+            r.filePath = QDir::toNativeSeparators(fi.absoluteFilePath());
+            r.preferredName = e.fileName;
+            r.title = e.title.isEmpty() ? fi.fileName() : e.title;
+            r.created = e.added.isValid() ? e.added : QDateTime::currentDateTime();
+            r.finished = e.finished.isValid() ? e.finished : fi.lastModified();
+            r.total = r.received = fi.isFile() ? fi.size() : e.size;
+            r.priority = e.priority;
+            r.mirrors = e.mirrors;
+            r.expectedHash = checksum;
+            r.existingFileReaction = existingFileDefault();
+            r.state = Download::Completed;
+            r.tags = tagIds({});
+            qint64 last = 0;
+            for (Download* x : m_list)
+                last = qMax(last, x->queueOrder());
+            r.queueOrder = qMax(last + 1, r.id);
+            auto* d = new Download(r, this);
+            m_list.prepend(d);
+            m_byId.insert(d->id(), d);
+            d->addLog(tr("Imported from a download list"));
+            persist(d);
+            emit downloadAdded(d);
+            ++res.completed;
+            continue;
+        }
+
+        if (!canHandle(e.url)) { // includes a local .torrent file that is no longer there
+            ++res.unsupported;
+            continue;
+        }
+        QString folder = e.folder;
+        if (folder.isEmpty() || !QFileInfo(folder).isDir()) // another PC, or a drive that's gone
+            folder = folderFor ? folderFor(e.url) : QString();
+        Download* d = add(e.url, folder, e.fileName, false, e.referrer, {}, e.userAgent);
+        if (!d) {
+            ++res.unsupported;
+            continue;
+        }
+        d->rec.priority = e.priority;
+        d->rec.mirrors = e.mirrors;
+        d->rec.expectedHash = checksum;
+        if (e.added.isValid())
+            d->rec.created = e.added;
+        d->rec.tags = tagIds(d->rec.tags);
+        d->addLog(tr("Imported from a download list"));
+        persist(d);
+        ++res.added;
+    }
+    return res;
+}
+
 bool DownloadManager::canCreateTorrent(const Download* d) const
 {
 #ifdef FLUXDM_HAS_TORRENT

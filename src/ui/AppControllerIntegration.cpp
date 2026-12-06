@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QFile>
+#include <QSaveFile>
 #include <QSet>
 
 #ifdef Q_OS_WIN
@@ -34,6 +35,7 @@
 
 #include "core/AppLog.h"
 #include "core/BatchLinks.h"
+#include "core/DownloadList.h"
 #include "core/Secret.h"
 #include "core/Checksum.h"
 #include "core/BrowserHost.h"
@@ -320,87 +322,57 @@ QString AppController::folderFor(const QString& links) const
 
 QString AppController::exportDownloads(const QUrl& file) const
 {
-    QJsonArray items;
-    for (Download* d : m_mgr->downloads()) {
-        QJsonObject o{{QStringLiteral("url"), d->rec.url},
-                      {QStringLiteral("folder"), d->destDir()},
-                      {QStringLiteral("title"), d->title()},
-                      {QStringLiteral("completed"), d->completed()},
-                      {QStringLiteral("added"), d->rec.created.toString(Qt::ISODate)}};
-        if (!d->rec.preferredName.isEmpty())
-            o[QStringLiteral("fileName")] = d->rec.preferredName;
-        if (!d->rec.referrer.isEmpty())
-            o[QStringLiteral("referrer")] = d->rec.referrer;
-        items.append(o);
-    }
-    const QJsonObject doc{{QStringLiteral("format"), QStringLiteral("fluxdm-downloads")},
-                          {QStringLiteral("version"), 1},
-                          {QStringLiteral("downloads"), items}};
-    QFile f(file.toLocalFile());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return tr("Cannot write %1").arg(QDir::toNativeSeparators(f.fileName()));
-    f.write(QJsonDocument(doc).toJson());
-    return tr("Exported %n download(s).", nullptr, int(items.size()));
-}
-
-bool AppController::fdmAvailable() const { return QFile::exists(FdmImport::defaultDatabase()); }
-
-QString AppController::importFromFdm()
-{
-    QString err;
-    const QList<FdmImport::Item> items = FdmImport::read(FdmImport::defaultDatabase(), &err);
-    if (!err.isEmpty())
-        return err;
-    const auto [added, skipped] = m_mgr->importFdm(items);
-    if (added == 0)
-        return skipped ? tr("All %1 downloads from Free Download Manager are already in the list.").arg(skipped)
-                       : tr("Free Download Manager's list is empty.");
-    return skipped ? tr("Imported %1 download(s) from Free Download Manager; %2 were already here.").arg(added).arg(skipped)
-                   : tr("Imported %1 download(s) from Free Download Manager.").arg(added);
+    const QByteArray data = DownloadList::write(m_mgr->downloads(), m_mgr->tags());
+    // QSaveFile writes a temporary file and swaps it in, so a failed export never leaves a
+    // half-written list in place of an older one.
+    QSaveFile f(file.toLocalFile());
+    const QString name = QDir::toNativeSeparators(f.fileName());
+    if (name.isEmpty())
+        return tr("Choose a file on this PC to export to.");
+    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
+        return tr("Cannot write %1: %2").arg(name, f.errorString());
+    return tr("Exported %n download(s).", nullptr, int(m_mgr->downloads().size()));
 }
 
 QString AppController::importDownloads(const QUrl& file)
 {
+    constexpr qint64 kMaxSize = 32LL * 1024 * 1024;
     QFile f(file.toLocalFile());
+    const QString name = QDir::toNativeSeparators(f.fileName());
     if (!f.open(QIODevice::ReadOnly))
-        return tr("Cannot open %1").arg(QDir::toNativeSeparators(f.fileName()));
-    const QByteArray data = f.readAll();
+        return tr("Cannot open %1: %2").arg(name, f.errorString());
+    if (f.size() > kMaxSize)
+        return tr("%1 is too big for a download list (over 32 MB).").arg(name);
+    const QByteArray data = f.read(kMaxSize + 1);
+    if (f.error() != QFileDevice::NoError)
+        return tr("Cannot read %1: %2").arg(name, f.errorString());
 
-    struct Item { QString url, folder, fileName, referrer; };
-    QList<Item> items;
-    const QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (doc.isObject() && doc.object().value(QStringLiteral("format")).toString() == QLatin1String("fluxdm-downloads")) {
-        for (const auto& v : doc.object().value(QStringLiteral("downloads")).toArray()) {
-            const QJsonObject o = v.toObject();
-            if (o.value(QStringLiteral("completed")).toBool())
-                continue; // nothing to do for finished ones
-            items.append({o.value(QStringLiteral("url")).toString(), o.value(QStringLiteral("folder")).toString(),
-                          o.value(QStringLiteral("fileName")).toString(), o.value(QStringLiteral("referrer")).toString()});
-        }
-    } else { // plain list of links, one per line
-        for (const QString& l : BatchLinks::expandAll(BatchLinks::split(QString::fromUtf8(data))))
-            items.append({l, {}, {}, {}});
-    }
+    const DownloadList::Parsed list = DownloadList::read(data);
+    if (!list.error.isEmpty())
+        return list.error;
+    if (list.entries.isEmpty() && list.invalid == 0)
+        return tr("There are no download links in the file.");
 
-    int added = 0, skipped = 0;
-    QSet<QString> known;
-    for (Download* d : m_mgr->downloads())
-        known.insert(d->rec.url);
-    for (const Item& it : items) {
-        if (!m_mgr->canHandle(it.url) || known.contains(it.url)) {
-            ++skipped;
-            continue;
-        }
-        const QString folder = it.folder.isEmpty() ? folderFor(it.url) : it.folder;
-        if (m_mgr->add(it.url, folder, it.fileName, false, it.referrer)) { // imported paused, like FDM
-            known.insert(it.url);
-            ++added;
-        }
-    }
-    if (added == 0)
-        return tr("No new downloads found in the file.");
-    return skipped > 0 ? tr("Imported %1 download(s) (paused); skipped %2.").arg(added).arg(skipped)
-                       : tr("Imported %1 download(s) (paused).").arg(added);
+    const DownloadList::ImportResult r = m_mgr->importList(list, [this](const QString& url) { return folderFor(url); });
+
+    QStringList done, skipped;
+    if (r.added)
+        done << tr("%n download(s) (paused)", nullptr, r.added);
+    if (r.completed)
+        done << tr("%n finished download(s)", nullptr, r.completed);
+    if (r.duplicates)
+        skipped << tr("%n already in the list", nullptr, r.duplicates);
+    if (r.unsupported)
+        skipped << tr("%n not supported", nullptr, r.unsupported);
+    if (r.missing)
+        skipped << tr("%n finished with the file missing", nullptr, r.missing);
+    if (list.invalid)
+        skipped << tr("%n invalid entry(s)", nullptr, list.invalid);
+    QString msg = done.isEmpty() ? tr("No new downloads found in the file.")
+                                 : tr("Imported %1.").arg(done.join(tr(" and ")));
+    if (!skipped.isEmpty())
+        msg += QLatin1Char(' ') + tr("Skipped: %1.").arg(skipped.join(QStringLiteral(", ")));
+    return msg;
 }
 QString AppController::linkModule(const QString& text) const
 {

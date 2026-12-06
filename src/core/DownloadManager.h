@@ -5,11 +5,13 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
+
 #include "core/Download.h"
+#include "core/DownloadList.h"
 #include "core/Tag.h"
 #include "core/MediaConvert.h"
 #include "core/ProxySettings.h"
-#include "core/FdmImport.h"
 #include "core/Schedule.h"
 #include "core/TrafficMode.h"
 
@@ -89,6 +91,11 @@ public:
     QString extract(Download* d);                 // starts it; returns an error text
     // A Metalink file: one download per entry, with its mirrors and checksum. Returns them.
     QList<Download*> addFromMetalink(const QString& metalinkPath, const QString& destDir, bool start, const QString& referrer = {});
+    // An imported download list: unfinished entries added paused (into their saved folder if it
+    // still exists, else folderFor(url)), finished ones as completed entries while their file is
+    // still there. Links already in the list are left alone.
+    DownloadList::ImportResult importList(const DownloadList::Parsed& list,
+                                          const std::function<QString(const QString& url)>& folderFor);
     // "Create torrent": a .torrent next to a finished file, then seeding it. Returns an error text.
     bool canCreateTorrent(const Download* d) const;
     QString createTorrent(Download* d);
@@ -156,9 +163,6 @@ public:
     static QString convertibleFile(const Download* d); // the media file to convert, "" if none
 
     // Antivirus check of finished files (Windows attachment services; on by default).
-    // Free Download Manager's list: finished ones as completed entries, the rest paused (they
-    // start over: FDM's partial data can't be reused). Returns {added, skipped as duplicates}.
-    QPair<int, int> importFdm(const QList<FdmImport::Item>& items);
     bool antivirusCheck() const;
     void setAntivirusCheck(bool on);
 
@@ -227,6 +231,8 @@ private:
     void checkWithAntivirus(Download* d);
     DownloadEngine* engineFor(const QString& url) const;
     DownloadEngine* engineByUid(const QString& uid) const;
+    // The tag called `name` (case ignored), created with `color` (default blue) if there is none.
+    int tagIdByName(const QString& name, const QString& color);
 
     void onMeta(qint64 id, const QString& fileName, const QString& filePath, qint64 total, bool resumable);
     void onStats(const TaskStats& st);

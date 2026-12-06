@@ -48,10 +48,10 @@
 #include "core/TorrentFolderWatcher.h"
 #include "core/BrowserHost.h"
 #include "core/AppLog.h"
+#include "core/DownloadList.h"
 #include "core/RemoteServer.h"
 #include "core/Updater.h"
 #include "core/AttachmentCheck.h"
-#include "core/FdmImport.h"
 #include "core/MeteredGuard.h"
 #include <QStandardPaths>
 #include <QNetworkAccessManager>
@@ -2090,69 +2090,134 @@ private slots:
         server.waitForFinished(3000);
     }
 
-    void importFromFdm()
+    void downloadListRoundTrip()
     {
         QTemporaryDir dir;
-        const QString fdm = dir.filePath("fdm-db.sqlite");
+        const QString folder = QDir::toNativeSeparators(dir.filePath("dl"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString sha = QString(64, QLatin1Char('a'));
+        const QDateTime added(QDate(2026, 1, 2), QTime(3, 4, 5));
+        QByteArray exported;
         {
-            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "fake-fdm");
-            db.setDatabaseName(fdm);
-            QVERIFY(db.open());
-            QSqlQuery q(db);
-            // The columns FluxDM reads, as in FDM 6's db.sqlite.
-            QVERIFY(q.exec("CREATE TABLE downloads (id INTEGER PRIMARY KEY, moduleUid TEXT, url TEXT, referrer TEXT, userAgent TEXT,"
-                           " destinationPath TEXT, title TEXT, creationTime INTEGER, finishedTime INTEGER, priority INTEGER)"));
-            QVERIFY(q.exec("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT, color TEXT)"));
-            QVERIFY(q.exec("CREATE TABLE downloadsTags (downloadId INTEGER PRIMARY KEY, tagsIds TEXT)"));
-            QVERIFY(q.exec(QStringLiteral("INSERT INTO downloads VALUES (1, 'downloadswww', 'https://example.com/a.zip', '', '', '%1', 'a.zip', 1791483710, 1791483800, 2)")
-                               .arg(dir.path())));
-            QVERIFY(q.exec(QStringLiteral("INSERT INTO downloads VALUES (2, 'downloadsbt', 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Show', '', '', '%1', 'Show', 1791483900, 0, 1)")
-                               .arg(dir.path())));
-            QVERIFY(q.exec("INSERT INTO tags VALUES (7, 'Work', '#e5534b')"));
-            QVERIFY(q.exec("INSERT INTO downloadsTags VALUES (1, '7')"));
-            db.close();
+            Database db;
+            QVERIFY(db.open(dir.filePath("a")));
+            DownloadManager mgr(&db);
+            mgr.addEngine(new WwwEngine);
+            mgr.load();
+            Tag t;
+            t.name = "Work";
+            t.color = "#e5534b";
+            const int work = mgr.saveTag(t);
+            Download* one = mgr.add("https://example.com/one.zip", folder, "renamed.zip", false, "https://example.com/page", {}, "Agent/1.0");
+            QVERIFY(one);
+            mgr.setPriority(one, 2);
+            mgr.setTag(one, work, true);
+            one->rec.mirrors = QStringList{"https://mirror.example.com/one.zip"};
+            mgr.setExpectedChecksum(one, sha);
+            one->rec.created = added;
+            mgr.persistRecord(one);
+            QVERIFY(mgr.add("https://example.com/two.iso", folder, {}, false));
+            // Finished downloads: one whose file is still there, one whose file was deleted.
+            auto finish = [&](const QString& url, const QString& name, const QByteArray& bytes) {
+                Download* d = mgr.add(url, folder, {}, false);
+                QFile f(QDir(folder).filePath(name));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(bytes);
+                f.close();
+                d->rec.state = Download::Completed;
+                d->rec.title = name;
+                d->rec.filePath = QDir(folder).filePath(name);
+                d->rec.total = d->rec.received = bytes.size();
+                d->rec.finished = QDateTime::currentDateTime();
+                mgr.persistRecord(d);
+            };
+            finish("https://example.com/done.pdf", "done.pdf", "12345");
+            finish("https://example.com/gone.pdf", "gone.pdf", "1");
+            QVERIFY(QFile::remove(QDir(folder).filePath("gone.pdf")));
+            exported = DownloadList::write(mgr.downloads(), mgr.tags());
         }
-        QSqlDatabase::removeDatabase("fake-fdm");
-        {
-            QFile f(dir.filePath("a.zip"));
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("12345");
-        }
-        QString err;
-        const QList<FdmImport::Item> items = FdmImport::read(fdm, &err);
-        QVERIFY2(err.isEmpty(), qPrintable(err));
-        QCOMPARE(items.size(), 2);
-        QCOMPARE(items[0].tags, QStringList{"Work"});
-        QCOMPARE(items[0].created, QDateTime::fromSecsSinceEpoch(1791483710));
-        QVERIFY(!items[1].finished.isValid());
+
+        const DownloadList::Parsed list = DownloadList::read(exported);
+        QVERIFY2(list.error.isEmpty(), qPrintable(list.error));
+        QCOMPARE(list.entries.size(), 4);
+        QCOMPARE(list.invalid, 0);
+        QCOMPARE(list.tagColors.value("Work"), QStringLiteral("#e5534b"));
 
         Database db;
-        QVERIFY(db.open(dir.filePath("profile")));
+        QVERIFY(db.open(dir.filePath("b")));
         DownloadManager mgr(&db);
+        mgr.addEngine(new WwwEngine);
         mgr.load();
-        const auto [added, skipped] = mgr.importFdm(items);
-        QCOMPARE(added, 2);
-        QCOMPARE(skipped, 0);
-        Download* zip = nullptr;
-        Download* mag = nullptr;
-        for (Download* d : mgr.downloads())
-            (d->url().startsWith("magnet:") ? mag : zip) = d;
-        QVERIFY(zip && zip->completed() && zip->total() == 5 && zip->priority() == 2);
-        QCOMPARE(QFileInfo(zip->filePath()).fileName(), QStringLiteral("a.zip"));
-        QVERIFY(mag && mag->paused() && mag->isTorrent());
+        const QString fallback = QDir::toNativeSeparators(dir.filePath("fallback"));
+        const auto folderFor = [&](const QString&) { return fallback; };
+        const DownloadList::ImportResult r = mgr.importList(list, folderFor);
+        QCOMPARE(r.added, 2);
+        QCOMPARE(r.completed, 1);
+        QCOMPARE(r.missing, 1);
+        QCOMPARE(r.duplicates, 0);
+        QCOMPARE(r.unsupported, 0);
+        Download* one = mgr.findByUrl("https://example.com/one.zip");
+        QVERIFY(one && one->paused());
+        QCOMPARE(one->destDir(), folder);
+        QCOMPARE(one->rec.preferredName, QStringLiteral("renamed.zip"));
+        QCOMPARE(one->priority(), 2);
+        QCOMPARE(one->referrer(), QStringLiteral("https://example.com/page"));
+        QCOMPARE(one->rec.userAgent, QStringLiteral("Agent/1.0"));
+        QCOMPARE(one->rec.mirrors, QStringList{"https://mirror.example.com/one.zip"});
+        QCOMPARE(one->rec.expectedHash, sha);
+        QCOMPARE(one->rec.created, added);
         QCOMPARE(mgr.tags().size(), 1);
-        QVERIFY(zip->hasTag(mgr.tags().first().id));
+        QVERIFY(one->hasTag(mgr.tags().first().id));
         QCOMPARE(mgr.tags().first().color, QStringLiteral("#e5534b"));
-        QCOMPARE(mgr.importFdm(items).second, 2); // a second import adds nothing
-        QCOMPARE(mgr.downloads().size(), 2);
+        Download* done = mgr.findByUrl("https://example.com/done.pdf");
+        QVERIFY(done && done->completed());
+        QCOMPARE(done->total(), qint64(5));
+        QCOMPARE(QFileInfo(done->filePath()).fileName(), QStringLiteral("done.pdf"));
+        QVERIFY(!mgr.findByUrl("https://example.com/gone.pdf"));
+        // Importing the same list again adds nothing.
+        const DownloadList::ImportResult again = mgr.importList(list, folderFor);
+        QCOMPARE(again.added + again.completed, 0);
+        QCOMPARE(again.duplicates, 3);
+        QCOMPARE(again.missing, 1);
 
-        QVERIFY(!FdmImport::read(dir.filePath("nope.sqlite"), &err).size() && !err.isEmpty());
-        // The real FDM list on this PC, if there is one: read through a copy, nothing printed.
-        if (QFile::exists(FdmImport::defaultDatabase())) {
-            err.clear();
-            FdmImport::read(FdmImport::defaultDatabase(), &err);
-            QVERIFY2(err.isEmpty(), qPrintable(err));
-        }
+        // Damaged or foreign files are refused instead of being read as links.
+        QVERIFY(!DownloadList::read(exported.left(exported.size() / 2)).error.isEmpty());
+        QVERIFY(!DownloadList::read(R"({"format":"other","downloads":[]})").error.isEmpty());
+        QVERIFY(!DownloadList::read("[1, 2]").error.isEmpty());
+        QVERIFY(!DownloadList::read(R"({"format":"fluxdm-downloads"})").error.isEmpty());
+
+        // A version-1 file with a BOM, bad entries, unsafe values and a folder that isn't there.
+        const QByteArray v1 = "\xEF\xBB\xBF" + QStringLiteral(R"({"format":"fluxdm-downloads","version":1,"downloads":[
+            {"url":"https://example.com/three.bin","folder":"%1","fileName":"..\\..\\evil.exe","completed":false},
+            {"url":""}, {"url":42}, "text", {"url":"https://example.com/x\u0001y"},
+            {"url":"gopher://example.com/a"},
+            {"url":"https://example.com/four.bin","priority":9,"folder":"relative\\dir",
+             "mirrors":["file:///c:/x","https://m.example.com/four.bin"]}]})")
+                                                   .arg(dir.filePath("missing")).toUtf8();
+        const DownloadList::Parsed old = DownloadList::read(v1);
+        QVERIFY2(old.error.isEmpty(), qPrintable(old.error));
+        QCOMPARE(old.entries.size(), 3);
+        QCOMPARE(old.invalid, 4);
+        QVERIFY(!old.entries[0].fileName.contains('\\') && !old.entries[0].fileName.contains('/'));
+        QCOMPARE(old.entries[2].priority, 2);
+        QVERIFY(old.entries[2].folder.isEmpty());
+        QCOMPARE(old.entries[2].mirrors, QStringList{"https://m.example.com/four.bin"});
+        const DownloadList::ImportResult r2 = mgr.importList(old, folderFor);
+        QCOMPARE(r2.added, 2);
+        QCOMPARE(r2.unsupported, 1);
+        QCOMPARE(mgr.findByUrl("https://example.com/three.bin")->destDir(), fallback);
+        QCOMPARE(mgr.findByUrl("https://example.com/four.bin")->destDir(), fallback);
+
+        // A UTF-16 text file of links (Notepad's "Unicode"), with a batch range.
+        QStringEncoder enc(QStringConverter::Utf16LE, QStringConverter::Flag::WriteBom);
+        const QByteArray utf16 = enc(QStringLiteral("https://example.com/part[1-3].rar\r\nhttps://example.com/one.zip\r\n"));
+        const DownloadList::Parsed txt = DownloadList::read(utf16);
+        QVERIFY(txt.error.isEmpty());
+        QCOMPARE(txt.entries.size(), 4);
+        QCOMPARE(txt.entries.first().url, QStringLiteral("https://example.com/part1.rar"));
+        const DownloadList::ImportResult r3 = mgr.importList(txt, folderFor);
+        QCOMPARE(r3.added, 3);
+        QCOMPARE(r3.duplicates, 1);
     }
 
     void antivirusAndMarkOfTheWeb()
