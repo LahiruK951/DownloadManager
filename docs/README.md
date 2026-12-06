@@ -7,7 +7,7 @@ holds code: no source files, scripts, libraries or generated build inputs.
 |---|---|
 | `features.md` | Feature matrix: which product has which feature |
 | `contracts/` | Specs for anything two products must agree on (formats, protocols, signatures) |
-| `brand/` | Logo, icons, colours, product naming (added when the first asset is needed) |
+| `brand/` | Product naming, colour palette (light/dark), shape, icon description |
 
 ## Rules
 
