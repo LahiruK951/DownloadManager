@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- FluxDM icon, drawn from the geometry in docs/brand/README.md (s = 100). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4c8dff"/>
+      <stop offset="1" stop-color="#1f5fd6"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="url(#tile)"/>
+  <path d="M42 20 H58 V48 H72 L50 70 L28 48 H42 Z" fill="#fff"/>
+  <rect x="26" y="75" width="48" height="7" rx="3" fill="#fff"/>
+</svg>

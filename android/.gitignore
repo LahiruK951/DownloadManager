@@ -1,0 +1,27 @@
+# Build output: no leading slash, so this matches app/build/ as well as build/.
+build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+/captures
+
+# IDE
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Machine-specific: SDK path
+local.properties
+
+# Wireless-deploy endpoint (device-specific)
+deploy.config.json
+
+# Signing material: never commit
+keystore.properties
+*.keystore
+*.jks
+
+# Logs
+*.log

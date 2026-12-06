@@ -5,8 +5,8 @@ This repository holds every FluxDM product. Each top-level app folder is a **sep
 | Folder | Project |
 |---|---|
 | `desktop/` | Windows app, C++ / Qt 6. Rules and commands: `desktop/CLAUDE.md` |
-| `android/` | Android app (planned). Rules: `android/CLAUDE.md` |
-| `website/` | Website (planned). Rules: `website/CLAUDE.md` |
+| `android/` | Android app, Kotlin (XML + ViewBinding). Rules and commands: `android/CLAUDE.md` |
+| `website/` | Product website, Next.js 16. Rules and commands: `website/CLAUDE.md` |
 | `docs/` | Shared specs and assets. Not a project, never code |
 
 ## The boundary (hard rule)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FluxDM palette, light theme. Copied from docs/brand/README.md; keep in step with it. -->
+<resources>
+    <color name="fluxdm_bg">#F6F7F9</color>
+    <color name="fluxdm_surface">#FFFFFF</color>
+    <color name="fluxdm_surface_alt">#EEF0F3</color>
+    <color name="fluxdm_border">#E1E4E8</color>
+    <color name="fluxdm_text">#1F2328</color>
+    <color name="fluxdm_text_dim">#656D76</color>
+    <color name="fluxdm_accent">#2F7CF6</color>
+    <color name="fluxdm_on_accent">#FFFFFF</color>
+    <color name="fluxdm_accent_soft">#E6EFFF</color>
+    <color name="fluxdm_on_accent_soft">#1A5CC4</color>
+    <color name="fluxdm_error">#D1242F</color>
+
+    <!-- Launcher icon gradient (same in both themes) -->
+    <color name="fluxdm_icon_top">#4C8DFF</color>
+    <color name="fluxdm_icon_bottom">#1F5FD6</color>
+</resources>
