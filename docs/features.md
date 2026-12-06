@@ -70,5 +70,5 @@
 
 | Feature | Desktop | Android | Website |
 |---|---|---|---|
-| Download page (installer, portable zip, APK) | | | |
+| Download page (installer, portable zip, APK) | | | 🟡 |
 | Hosts the update manifest `latest.json` | | | |
