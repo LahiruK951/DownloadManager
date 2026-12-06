@@ -1,8 +1,7 @@
-build/
-vcpkg_installed/
-*.user
+# Editors and OS files. Each app keeps its own build outputs in its own .gitignore.
 .vs/
-dist/
-
-# ffmpeg / yt-dlp downloaded by scripts/fetch-tools.ps1
-third_party/tools/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
