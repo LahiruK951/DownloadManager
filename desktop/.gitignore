@@ -6,3 +6,6 @@ dist/
 
 # ffmpeg / yt-dlp downloaded by scripts/fetch-tools.ps1
 third_party/tools/
+
+# toolchain installer log (scripts/setup-toolchain.ps1)
+aqtinstall.log

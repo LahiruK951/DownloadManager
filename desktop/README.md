@@ -1,7 +1,10 @@
-# FluxDM
+# FluxDM for Windows (desktop)
 
 A multi-connection download manager in C++ / Qt 6, modeled on Free Download Manager 6
 (same stack: MSVC + Qt Quick/QML + SQLite, with protocol "modules" behind an engine interface).
+
+This is the desktop app in the FluxDM repository (see the [root README](../README.md)). All paths and
+commands below are relative to this `desktop/` folder: run them from here.
 
 ## Build
 

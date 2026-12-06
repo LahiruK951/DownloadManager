@@ -1,0 +1,7 @@
+# Editors and OS files. Each app keeps its own build outputs in its own .gitignore.
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
