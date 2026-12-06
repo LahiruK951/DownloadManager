@@ -5,7 +5,10 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
+
 #include "core/Download.h"
+#include "core/DownloadList.h"
 #include "core/Tag.h"
 #include "core/MediaConvert.h"
 #include "core/ProxySettings.h"
@@ -88,6 +91,11 @@ public:
     QString extract(Download* d);                 // starts it; returns an error text
     // A Metalink file: one download per entry, with its mirrors and checksum. Returns them.
     QList<Download*> addFromMetalink(const QString& metalinkPath, const QString& destDir, bool start, const QString& referrer = {});
+    // An imported download list: unfinished entries added paused (into their saved folder if it
+    // still exists, else folderFor(url)), finished ones as completed entries while their file is
+    // still there. Links already in the list are left alone.
+    DownloadList::ImportResult importList(const DownloadList::Parsed& list,
+                                          const std::function<QString(const QString& url)>& folderFor);
     // "Create torrent": a .torrent next to a finished file, then seeding it. Returns an error text.
     bool canCreateTorrent(const Download* d) const;
     QString createTorrent(Download* d);

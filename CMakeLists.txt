@@ -22,6 +22,7 @@ add_library(fluxcore STATIC
     src/core/DownloadManagerFiles.cpp src/core/DownloadManagerSettings.cpp
     src/core/Database.h               src/core/Database.cpp
     src/core/FileNamer.h              src/core/FileNamer.cpp
+    src/core/DownloadList.h           src/core/DownloadList.cpp
     src/core/LinkCheck.h              src/core/LinkCheck.cpp
     src/core/Secret.h                 src/core/Secret.cpp
     src/core/Tag.h

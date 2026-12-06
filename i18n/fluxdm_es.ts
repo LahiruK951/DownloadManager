@@ -405,14 +405,6 @@
         <translation>No se encontraron descargas nuevas en el archivo.</translation>
     </message>
     <message>
-        <source>Imported %1 download(s) (paused); skipped %2.</source>
-        <translation>Se importaron %1 descarga(s) (en pausa); se omitieron %2.</translation>
-    </message>
-    <message>
-        <source>Imported %1 download(s) (paused).</source>
-        <translation>Se importaron %1 descarga(s) (en pausa).</translation>
-    </message>
-    <message>
         <source>Windows language (%1)</source>
         <translation>Idioma de Windows (%1)</translation>
     </message>
@@ -442,22 +434,6 @@
             <numerusform>Se configuró %n réplica; se usa desde el próximo inicio.</numerusform>
             <numerusform>Se configuraron %n réplicas; se usan desde el próximo inicio.</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>All %1 downloads from Free Download Manager are already in the list.</source>
-        <translation>Las %1 descargas de Free Download Manager ya están en la lista.</translation>
-    </message>
-    <message>
-        <source>Free Download Manager&apos;s list is empty.</source>
-        <translation>La lista de Free Download Manager está vacía.</translation>
-    </message>
-    <message>
-        <source>Imported %1 download(s) from Free Download Manager; %2 were already here.</source>
-        <translation>Se importaron %1 descarga(s) de Free Download Manager; %2 ya estaban aquí.</translation>
-    </message>
-    <message>
-        <source>Imported %1 download(s) from Free Download Manager.</source>
-        <translation>Se importaron %1 descarga(s) de Free Download Manager.</translation>
     </message>
     <message>
         <source>Extracted %1</source>
@@ -550,6 +526,84 @@
     <message>
         <source>None of these downloads is paused or stopped by an error.</source>
         <translation>Ninguna de estas descargas está en pausa ni detenida por un error.</translation>
+    </message>
+    <message>
+        <source>Choose a file on this PC to export to.</source>
+        <translation>Elige un archivo de este equipo para exportar.</translation>
+    </message>
+    <message>
+        <source>Cannot write %1: %2</source>
+        <translation>No se puede escribir %1: %2</translation>
+    </message>
+    <message>
+        <source>Cannot open %1: %2</source>
+        <translation>No se puede abrir %1: %2</translation>
+    </message>
+    <message>
+        <source>%1 is too big for a download list (over 32 MB).</source>
+        <translation>%1 es demasiado grande para una lista de descargas (más de 32 MB).</translation>
+    </message>
+    <message>
+        <source>Cannot read %1: %2</source>
+        <translation>No se puede leer %1: %2</translation>
+    </message>
+    <message>
+        <source>There are no download links in the file.</source>
+        <translation>El archivo no contiene enlaces de descarga.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n download(s) (paused)</source>
+        <translation>
+            <numerusform>%n descarga (en pausa)</numerusform>
+            <numerusform>%n descargas (en pausa)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n finished download(s)</source>
+        <translation>
+            <numerusform>%n descarga terminada</numerusform>
+            <numerusform>%n descargas terminadas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n already in the list</source>
+        <translation>
+            <numerusform>%n ya estaba en la lista</numerusform>
+            <numerusform>%n ya estaban en la lista</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n not supported</source>
+        <translation>
+            <numerusform>%n no compatible</numerusform>
+            <numerusform>%n no compatibles</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n finished with the file missing</source>
+        <translation>
+            <numerusform>%n terminada sin su archivo</numerusform>
+            <numerusform>%n terminadas sin su archivo</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n invalid entry(s)</source>
+        <translation>
+            <numerusform>%n entrada no válida</numerusform>
+            <numerusform>%n entradas no válidas</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Imported %1.</source>
+        <translation>Importado: %1.</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation> y </translation>
+    </message>
+    <message>
+        <source>Skipped: %1.</source>
+        <translation>Omitido: %1.</translation>
     </message>
 </context>
 <context>
@@ -1164,6 +1218,21 @@
     </message>
 </context>
 <context>
+    <name>DownloadList</name>
+    <message>
+        <source>The file is damaged: %1 (at character %2).</source>
+        <translation>El archivo está dañado: %1 (en el carácter %2).</translation>
+    </message>
+    <message>
+        <source>This is not a FluxDM download list.</source>
+        <translation>No es una lista de descargas de FluxDM.</translation>
+    </message>
+    <message>
+        <source>The download list in the file is missing.</source>
+        <translation>Falta la lista de descargas en el archivo.</translation>
+    </message>
+</context>
+<context>
     <name>DownloadManager</name>
     <message>
         <source>Magnet link</source>
@@ -1346,10 +1415,6 @@
         <translation>No lo revisó ningún antivirus (%1)</translation>
     </message>
     <message>
-        <source>Imported from Free Download Manager</source>
-        <translation>Importado de Free Download Manager</translation>
-    </message>
-    <message>
         <source>Trusting the certificate of %1 from now on</source>
         <translation>A partir de ahora se confía en el certificado de %1</translation>
     </message>
@@ -1503,6 +1568,10 @@
     <message>
         <source>Follows traffic rules again</source>
         <translation>Vuelve a seguir las reglas de tráfico</translation>
+    </message>
+    <message>
+        <source>Imported from a download list</source>
+        <translation>Importada desde una lista de descargas</translation>
     </message>
 </context>
 <context>
@@ -3650,10 +3719,6 @@
     <message>
         <source>Exit</source>
         <translation>Salir</translation>
-    </message>
-    <message>
-        <source>Import from Free Download Manager…</source>
-        <translation>Importar desde Free Download Manager…</translation>
     </message>
     <message>
         <source>Resume selected (Space)</source>
